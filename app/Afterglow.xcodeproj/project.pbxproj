@@ -33,6 +33,7 @@
 		44349A8E8C2D2B5B72308FA2 /* FileSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B9E0657D69D500D52FC6B5D /* FileSource.swift */; };
 		4752687B06DCC27E53D2DE95 /* LensDistortionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF1B1551816943414CE5C4E /* LensDistortionTests.swift */; };
 		4D3F508B9617433579932D70 /* HeadSmoother.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93FF80591784545974B83FB2 /* HeadSmoother.swift */; };
+		5148AA7B6DE0D2061F6416DC /* RoomModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4001DAD0B6652511C3752626 /* RoomModelTests.swift */; };
 		52505BE6706917719D30E6FE /* grand-library.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B2EA5635963BE80E0B2E6C0B /* grand-library.jpg */; };
 		5EEE72D16F54283324E12570 /* Places in Resources */ = {isa = PBXBuildFile; fileRef = E34AF1523B2C160E1CAD5784 /* Places */; };
 		5FADCF4942F922DF8FD0C5C4 /* HandOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7854AEB3ED92FB2970560611 /* HandOverlay.swift */; };
@@ -168,6 +169,7 @@
 		3697417D4E459E87FD52EAC2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		37D8895069D15A18068ACE71 /* BrowserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTests.swift; sourceTree = "<group>"; };
 		38B30CD74969D37109A6EC5B /* AfterglowTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AfterglowTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4001DAD0B6652511C3752626 /* RoomModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomModelTests.swift; sourceTree = "<group>"; };
 		407B733E5D15B248CD512A98 /* BrowserWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserWindow.swift; sourceTree = "<group>"; };
 		409FE7FB8B013D4751674CA7 /* storybook-coast.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "storybook-coast.jpg"; sourceTree = "<group>"; };
 		4402EC68CCA81B671B468EE8 /* LensDistortion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LensDistortion.swift; sourceTree = "<group>"; };
@@ -258,6 +260,7 @@
 				B231E30F358ACE88A50B67AE /* HeadSmootherTests.swift */,
 				DCF1B1551816943414CE5C4E /* LensDistortionTests.swift */,
 				959D50A1EB5EED9EC6FE9AF1 /* MediaMetadataTests.swift */,
+				4001DAD0B6652511C3752626 /* RoomModelTests.swift */,
 				E14D1E5241D66D35D1F7E856 /* WatchLinkTests.swift */,
 			);
 			path = AfterglowTests;
@@ -717,6 +720,7 @@
 				9CB61EB8DC68234EE67D85A2 /* HeadSmootherTests.swift in Sources */,
 				4752687B06DCC27E53D2DE95 /* LensDistortionTests.swift in Sources */,
 				ED5D8F15E38998A94A259426 /* MediaMetadataTests.swift in Sources */,
+				5148AA7B6DE0D2061F6416DC /* RoomModelTests.swift in Sources */,
 				D3E556F704DAFE5891FA18ED /* WatchLinkTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

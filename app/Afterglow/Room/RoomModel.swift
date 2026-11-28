@@ -47,7 +47,7 @@ final class RoomModel: @unchecked Sendable {
                 let world = (plane.transform * SIMD4(v, 1)).xyz
                 vertices.append(SurfaceVertex(position: world, local: SIMD2(v.x, v.z), extent: extent))
             }
-            let indices = plane.geometry.triangleIndices.map { UInt32($0) }
+            let indices = Self.triangleIndices(plane.geometry.triangleIndices, vertexCount: vertices.count)
             let surface = Surface(id: plane.identifier, transform: plane.transform, vertices: vertices, indices: indices, extent: extent,
                                   isHorizontal: plane.alignment == .horizontal, classification: Self.name(plane.classification))
             lock.lock()
@@ -56,6 +56,19 @@ final class RoomModel: @unchecked Sendable {
             lock.unlock()
         }
         recomputeFloor()
+    }
+
+    /// ARKit's plane triangle indices are signed 16-bit, and a negative one stopped the app here
+    /// (build 7). An index is never negative, so the bits are read as unsigned; a triangle that
+    /// still names a vertex the mesh lacks, or is incomplete, is left out whole.
+    static func triangleIndices(_ raw: [Int16], vertexCount: Int) -> [UInt32] {
+        var indices: [UInt32] = []
+        indices.reserveCapacity(raw.count)
+        for first in stride(from: 0, to: raw.count - 2, by: 3) {
+            let triangle = raw[first..<first + 3].map { UInt32(UInt16(bitPattern: $0)) }
+            if triangle.allSatisfy({ $0 < vertexCount }) { indices += triangle }
+        }
+        return indices
     }
 
     func remove(_ anchors: [ARAnchor]) {
