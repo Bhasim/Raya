@@ -39,6 +39,9 @@ Un visor para móvil en el que quepa tu iPhone y un iPhone con escáner LiDAR. P
 
 Sin cuenta y sin anuncios. Es de código abierto y no recopila tus datos: tu cámara, tus manos y tu voz se quedan en tu iPhone.
 
+## whats_new
+Se ha corregido un cierre inesperado que podía producirse mientras la app detectaba las superficies de tu habitación.
+
 ## keywords
 vr,realidad virtual,aumentada,gafas,visor,webxr,ar,passthrough,360,espacial,panorámica,manos,lidar
 

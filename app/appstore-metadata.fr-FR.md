@@ -39,6 +39,9 @@ Une visionneuse pouvant accueillir votre iPhone, et un iPhone équipé d'un scan
 
 Sans compte et sans publicité. L'app est open source et ne collecte aucune donnée : votre caméra, vos mains et votre voix restent sur votre iPhone.
 
+## whats_new
+Correction d’un plantage qui pouvait se produire pendant que l’app détectait les surfaces de votre pièce.
+
 ## keywords
 vr,réalité virtuelle,casque,webxr,ar,passthrough,360,spatial,panorama,suivi mains,lidar,visionneuse
 
