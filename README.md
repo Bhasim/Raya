@@ -1,3 +1,11 @@
+> **Modified fork.** This is [Bhasim/Afterglow](https://github.com/Bhasim/Afterglow), a modified fork of
+> [blaineam/Afterglow](https://github.com/blaineam/Afterglow) (Apache-2.0). It adds an unsigned-build
+> workflow (`.github/workflows/ios-build.yml`) for sideloading with a free Apple ID, and the voice
+> assistant "Raya". Not affiliated with or endorsed by the original author.
+>
+> **نسخة معدّلة.** هذا فرع معدّل من مشروع Afterglow الأصلي، يضيف بناءً غير موقّع للتثبيت بحساب Apple مجاني،
+> والمساعدة الصوتية «رايا».
+
 <p align="center">
   <img src="docs/images/banner.svg" alt="Afterglow: a neon sun over a grid" width="100%">
 </p>

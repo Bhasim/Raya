@@ -1,0 +1,161 @@
+# Fork-only workflow: builds an UNSIGNED Afterglow.ipa for sideloading with a free Apple ID.
+# Runs only when started by hand (Actions tab or `gh workflow run ios-build.yml`).
+# The runner label `xcode-27` is GitHub's standard Apple Silicon Xcode 27 image, which is free and
+# unlimited on public repositories (docs.github.com, "GitHub-hosted runners reference").
+name: iOS unsigned build
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "Bundle id for the sideloaded app"
+        required: true
+        default: com.bhasim.afterglow
+      drop_watch:
+        description: "Leave out the Apple Watch app (recommended for a free Apple ID)"
+        type: boolean
+        default: true
+      run_tests:
+        description: "Also run the unit tests on a simulator (slower)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      BUNDLE_ID: ${{ inputs.bundle_id }}
+      DROP_WATCH: ${{ inputs.drop_watch }}
+      DERIVED: ${{ github.workspace }}/build/dd
+      OUT: ${{ github.workspace }}/build/out
+    steps:
+      - name: Start the clock
+        run: echo "START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+
+      - name: Show the toolchain
+        run: |
+          sw_vers
+          xcode-select -p
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i ios || true
+
+      - name: Check the bundle id
+        run: |
+          if ! printf '%s' "$BUNDLE_ID" | grep -Eq '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'; then
+            echo "::error::bundle_id must look like com.name.app, got '$BUNDLE_ID'"; exit 1
+          fi
+
+      - name: Make the project buildable without a paid team
+        run: |
+          python3 - <<'PY'
+          import os, re, pathlib
+          bid = os.environ["BUNDLE_ID"]
+          prefix = bid.rsplit(".", 1)[0]
+          drop_watch = os.environ["DROP_WATCH"] == "true"
+          p = pathlib.Path("app/project.yml")
+          s = p.read_text()
+          def must(cond, what):
+              if not cond:
+                  raise SystemExit(f"project.yml changed upstream, could not {what}")
+          must("DEVELOPMENT_TEAM:" in s, "find DEVELOPMENT_TEAM")
+          s = re.sub(r"^\s*DEVELOPMENT_TEAM:.*\n", "", s, flags=re.M)
+          must("com.wemiller.afterglow" in s, "find the bundle id")
+          s = s.replace("com.wemiller.afterglow", bid)
+          s = re.sub(r"^(\s*bundleIdPrefix:\s*).*$", lambda m: m.group(1) + prefix, s, flags=re.M)
+          if drop_watch:
+              block = "    dependencies:\n      - target: AfterglowWatch\n"
+              must(block in s, "find the watch dependency")
+              s = s.replace(block, "", 1)
+          p.write_text(s)
+          w = pathlib.Path("app/AfterglowWatch/Info.plist")
+          w.write_text(w.read_text().replace("com.wemiller.afterglow", bid))
+          PY
+          git --no-pager diff --stat
+          grep -nE "DEVELOPMENT_TEAM|BUNDLE_IDENTIFIER|bundleIdPrefix|AfterglowWatch" app/project.yml || true
+
+      - name: Install xcodegen and generate the project
+        working-directory: app
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Make sure the Metal toolchain is there
+        run: |
+          if xcrun metal -v >/dev/null 2>&1; then
+            echo "Metal toolchain present"
+          else
+            echo "Downloading the Metal toolchain"
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun metal -v
+
+      - name: Restore the module cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.DERIVED }}/ModuleCache.noindex
+          key: modcache-${{ runner.os }}-${{ hashFiles('app/project.yml') }}-${{ github.sha }}
+          restore-keys: |
+            modcache-${{ runner.os }}-${{ hashFiles('app/project.yml') }}-
+            modcache-${{ runner.os }}-
+
+      - name: Build (Release, unsigned)
+        run: |
+          mkdir -p "$OUT"
+          set -o pipefail
+          xcodebuild -project app/Afterglow.xcodeproj -scheme Afterglow -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$DERIVED" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee "$OUT/xcodebuild.log" | grep -E "error:|warning:|\*\* BUILD" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" "$OUT/xcodebuild.log"
+
+      - name: Package Afterglow-unsigned.ipa
+        run: |
+          APP="$DERIVED/Build/Products/Release-iphoneos/Afterglow.app"
+          test -d "$APP"
+          rm -rf "$OUT/Payload" && mkdir -p "$OUT/Payload"
+          cp -R "$APP" "$OUT/Payload/"
+          (cd "$OUT" && zip -qry Afterglow-unsigned.ipa Payload)
+          ls -lh "$OUT/Afterglow-unsigned.ipa"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+
+      - name: Unit tests (simulator)
+        if: inputs.run_tests
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d, reverse=True) if "iOS" in k for x in d[k] if "iPhone" in x["name"]))')
+          set -o pipefail
+          xcodebuild -project app/Afterglow.xcodeproj -scheme Afterglow -configuration Debug \
+            -destination "id=$udid" -derivedDataPath "$DERIVED-tests" CODE_SIGNING_ALLOWED=NO test \
+            2>&1 | tee "$OUT/tests.log" | tail -60
+
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: Afterglow-unsigned-ipa
+          path: build/out/Afterglow-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: build-logs
+          path: |
+            build/out/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Total build time
+        if: always()
+        run: |
+          secs=$(( $(date +%s) - START_EPOCH ))
+          echo "Total job time: $((secs / 60)) min $((secs % 60)) s" | tee -a "$GITHUB_STEP_SUMMARY"
