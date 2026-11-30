@@ -7,7 +7,7 @@ enum WindowKind: String, CaseIterable, Sendable {
     case home, browser, media, files, games, places, settings, music, gameControls
     var title: String {
         switch self {
-        case .home: return "Afterglow"
+        case .home: return "Raya"
         case .browser: return String(localized: "Browser")
         case .media: return String(localized: "Media")
         case .files: return String(localized: "Files")
@@ -78,8 +78,18 @@ final class AppWindow {
         titleBar.pane.centre = pane.centre + pane.up * (pane.heightMeters / 2 + titleBar.pane.heightMeters / 2 + barGap)
     }
 
+    /// The owner's mark on every window's bar (this fork), small, inside the title's pill.
+    static let registeredTo = "Registered to Baha Alden"
+
     func render() {
-        titleBar.render(ButtonsView(size: CGSize(width: 1600, height: 150), buttons: titleBar.buttons, hovered: titleBar.hovered, title: nil, titleHighlight: false))
+        titleBar.render(ZStack(alignment: .bottomTrailing) {
+            ButtonsView(size: CGSize(width: 1600, height: 150), buttons: titleBar.buttons, hovered: titleBar.hovered, title: nil, titleHighlight: false)
+            Text(verbatim: Self.registeredTo)
+                .font(.system(size: 26, weight: .medium, design: PanelStyle.font))
+                .foregroundStyle(PanelStyle.dim).legible()
+                .padding(.trailing, 230)
+                .padding(.bottom, 14)
+        })
     }
 }
 
@@ -92,6 +102,9 @@ final class WindowManager {
     private let device: MTLDevice
     private var dragging: AppWindow?
     private var dragStart: Double = 0
+    /// When a pinch was last seen during a drag: the camera loses a pinching hand for a moment
+    /// now and then, which dropped the window mid-move (second phone round, 2026-11-30).
+    private var lastHeld: Double = 0
     var onClose: ((WindowKind) -> Void)?
     var onFocus: ((WindowKind) -> Void)?
 
@@ -241,6 +254,7 @@ final class WindowManager {
                         // A select on the title starts a drag that lasts while the pinch is held.
                         dragging = w
                         dragStart = time
+                        lastHeld = time
                         w.grabDistance = simd_length(w.pane.centre - origin)
                     } else {
                         press(w, id: id)
@@ -258,7 +272,8 @@ final class WindowManager {
             w.render()
         }
         if let d = dragging {
-            if pinchHeld || time - dragStart < 0.25 {
+            if pinchHeld { lastHeld = time }
+            if time - lastHeld < 0.5 || time - dragStart < 0.25 {
                 d.pane.place(ahead: head, distance: d.grabDistance)
                 d.placeBar()
             } else {

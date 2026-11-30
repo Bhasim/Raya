@@ -43,6 +43,7 @@ enum RayaPhrases {
             case .restore(let k): return "أرجعت " + kindName(k, l)
             case .resize(let k, let larger): return (larger ? "كبّرت " : "صغّرت ") + kindName(k, l)
             case .move(let k): return "أحضرت " + kindName(k, l) + " أمامك"
+            case .moveSide(let k, let left): return "حرّكت " + kindName(k, l) + (left ? " إلى اليسار" : " إلى اليمين")
             case .recentre: return "رتّبت النوافذ أمامك"
             case .goHome: return "هذه القائمة الرئيسية"
             case .openURL(let u): return "أفتح " + (u.host ?? "الصفحة")
@@ -61,6 +62,7 @@ enum RayaPhrases {
             case .restore(let k): return "Ich hole " + kindName(k, l) + " zurück"
             case .resize(let k, let larger): return "Ich mache " + kindName(k, l) + (larger ? " größer" : " kleiner")
             case .move(let k): return "Ich hole " + kindName(k, l) + " nach vorn"
+            case .moveSide(let k, let left): return "Ich schiebe " + kindName(k, l) + (left ? " nach links" : " nach rechts")
             case .recentre: return "Fenster neu ausgerichtet"
             case .goHome: return "Hier ist das Menü"
             case .openURL(let u): return "Ich öffne " + (u.host ?? "die Seite")
@@ -79,6 +81,7 @@ enum RayaPhrases {
             case .restore(let k): return "Restored " + kindName(k, l)
             case .resize(let k, let larger): return "Made " + kindName(k, l) + (larger ? " larger" : " smaller")
             case .move(let k): return "Brought " + kindName(k, l) + " in front of you"
+            case .moveSide(let k, let left): return "Moved " + kindName(k, l) + (left ? " to the left" : " to the right")
             case .recentre: return "Windows re-centred"
             case .goHome: return "Here is the menu"
             case .openURL(let u): return "Opening " + (u.host ?? "the page")

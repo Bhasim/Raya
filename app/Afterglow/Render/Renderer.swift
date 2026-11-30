@@ -446,6 +446,23 @@ final class Renderer {
             w.pane.place(ahead: lastHead, distance: 1.4)
             w.pane.centre.y += WindowManager.lift - w.barGap / 2
             w.placeBar()
+        case .moveSide(let kind, let left):
+            // "Open the browser on the right": opened first when it isn't.
+            if windows.window(kind) == nil, kind != .home { windows.close(.home); launch(kind) }
+            guard let w = windows.window(kind) else { return false }
+            w.minimized = false
+            // Round the user by 40 degrees from where it hangs, at the same distance and height.
+            let head = lastHead.columns.3.xyz
+            var to = w.pane.centre - head
+            let height = to.y
+            to.y = 0
+            let distance = max(simd_length(to), 0.8)
+            let yaw = atan2(to.x, -to.z) + (left ? -0.7 : 0.7)
+            let forward = SIMD3<Float>(sin(yaw), 0, -cos(yaw))
+            w.pane.centre = head + forward * distance + SIMD3(0, height, 0)
+            w.pane.right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
+            w.pane.up = SIMD3(0, 1, 0)
+            w.placeBar()
         case .recentre:
             windows.rearrange(head: lastHead)
             recentre()

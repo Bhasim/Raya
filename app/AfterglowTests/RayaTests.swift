@@ -64,6 +64,27 @@ final class RayaTests: XCTestCase {
         XCTAssertEqual(RayaMatcher.afterWake("يا ريا"), "")
     }
 
+    func testHerNameAsThePhoneWroteIt() {
+        // The second phone round's diagnostic log: "‏راية" alone (with a right-to-left mark).
+        XCTAssertEqual(RayaMatcher.afterWake("\u{200F}راية"), "")
+        XCTAssertEqual(RayaMatcher.afterWake("\u{200F}يا راية"), "")
+        XCTAssertEqual(RayaMatcher.afterWake("راية افتح الصور"), "افتح الصور")
+        // One letter off after "يا" / "hey".
+        XCTAssertEqual(RayaMatcher.afterWake("يا رايع افتح المتصفح"), "افتح المتصفح")
+        XCTAssertEqual(RayaMatcher.afterWake("hey rayo open music"), "open music")
+        XCTAssertNil(RayaMatcher.afterWake("يا رب"))
+        XCTAssertEqual(RayaMatcher.editDistance("رايع", "رايا"), 1)
+    }
+
+    func testWindowsMoveLeftAndRight() {
+        XCTAssertEqual(RayaMatcher.match("حرك المتصفح يمين"), .moveSide(.browser, left: false))
+        XCTAssertEqual(RayaMatcher.match("الصور على الشمال"), .moveSide(.media, left: true))
+        XCTAssertEqual(RayaMatcher.match("move the browser left"), .moveSide(.browser, left: true))
+        XCTAssertEqual(RayaCommand.from(name: "move_window", args: ["kind": "music", "to": "right"]), .moveSide(.music, left: false))
+        XCTAssertEqual(RayaCommand.from(name: "move_window", args: ["kind": "music"]), .move(.music))
+        XCTAssertNil(RayaCommand.from(name: "move_window", args: ["kind": "music", "to": "up"]))
+    }
+
     func testTwoActionsGoToGeminiWhole() {
         XCTAssertNil(RayaMatcher.match("افتح المتصفح وابحث عن قطط"))
         XCTAssertNil(RayaMatcher.match("open the browser and search for cats"))
@@ -225,7 +246,7 @@ final class RayaTests: XCTestCase {
     func testEveryCommandHasASpokenConfirmationInEveryLanguage() {
         let commands: [RayaCommand] = [.open(.browser), .close(.music), .minimize(.media), .restore(.files), .resize(.games, larger: true),
                                        .move(.places), .recentre, .goHome, .openURL(URL(string: "https://a.com")!), .search("x"),
-                                       .passthrough(nil), .hands(false), .surfaces(true), .openSite(.tiktok)]
+                                       .passthrough(nil), .hands(false), .surfaces(true), .openSite(.tiktok), .moveSide(.games, left: true)]
         for language in RayaLanguage.allCases {
             for command in commands { XCTAssertFalse(RayaPhrases.done(command, language).isEmpty) }
             XCTAssertFalse(RayaPhrases.time(Date(), language).isEmpty)

@@ -88,6 +88,8 @@ enum RayaCommand: Equatable, Sendable {
     case restore(WindowKind)
     case resize(WindowKind, larger: Bool)
     case move(WindowKind)
+    /// A window turned round the user to the left or the right of where it hangs.
+    case moveSide(WindowKind, left: Bool)
     case recentre
     case goHome
     case openURL(URL)
@@ -158,7 +160,14 @@ enum RayaCommand: Equatable, Sendable {
             case "smaller": return .resize(k, larger: false)
             default: return nil
             }
-        case "move_window": return kind(args["kind"]).map { .move($0) }
+        case "move_window":
+            guard let k = kind(args["kind"]) else { return nil }
+            switch (args["to"] as? String)?.lowercased() {
+            case nil, "front", "here": return .move(k)
+            case "left": return .moveSide(k, left: true)
+            case "right": return .moveSide(k, left: false)
+            default: return nil
+            }
         case "recentre": return .recentre
         case "go_home": return .goHome
         case "open_url": return safeURL(args["url"]).map { .openURL($0) }

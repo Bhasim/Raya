@@ -41,10 +41,47 @@ enum RayaMatcher {
         // How on-device recognition also writes it (the first phone round, 2026-11-30, heard her
         // name twice in seven minutes): run together, or as the name Yara.
         "يارا", "يا را", "يا رايه", "يا رية", "يا ريّا", "يا رايع", "يا ريا يا", "ياريا", "ياريه",
+        // "راية" alone: how the phone wrote her name most of the time (second round, 2026-11-30).
+        // It is also the word for a flag, which rarely comes up in the headset.
+        "راية",
         // English and German
         "hey raya", "hey raja", "hey raia", "hey rya", "hey ryah", "hey rayah", "hey rhaya",
         "hi raya", "hallo raya", "hey raya", "ok raya", "okay raya", "raya",
     ]
+
+    /// Words handed to speech recognition so it expects her name.
+    static let contextualStrings = ["رايا", "راية", "يا رايا", "يا راية", "Raya", "Hey Raya"]
+
+    /// Her name as recognition may near-miss it after "يا" / "hey": one letter off "رايا".
+    private static let nameForms = ["رايا", "رايه", "ريا", "raya"]
+
+    static func editDistance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        guard !a.isEmpty else { return b.count }
+        guard !b.isEmpty else { return a.count }
+        var row = Array(0...b.count)
+        for i in 1...a.count {
+            var previous = row[0]
+            row[0] = i
+            for j in 1...b.count {
+                let temp = row[j]
+                row[j] = min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] == b[j - 1] ? 0 : 1))
+                previous = temp
+            }
+        }
+        return row[b.count]
+    }
+
+    /// "يا" or "hey" followed by a word one letter away from her name (at least three letters),
+    /// for spellings no list foresaw. Returns where the command starts.
+    static func fuzzyWakeEnd(_ words: [String]) -> Int? {
+        var end: Int?
+        for i in words.indices.dropLast() where ["يا", "hey", "hi", "hallo"].contains(words[i]) {
+            let w = words[i + 1]
+            if w.count >= 3, nameForms.contains(where: { editDistance(w, $0) <= 1 }) { end = i + 2 }
+        }
+        return end
+    }
 
     /// When the text holds the wake phrase: what was said after it (possibly empty). nil when not.
     static func afterWake(_ text: String) -> String? {
@@ -59,6 +96,7 @@ enum RayaMatcher {
                 break
             }
         }
+        if let fuzzy = fuzzyWakeEnd(words), fuzzy > (best ?? -1) { best = fuzzy }
         guard let end = best else { return nil }
         return words[end...].joined(separator: " ")
     }
@@ -94,6 +132,8 @@ enum RayaMatcher {
     private static let searchPrefixes = ["ابحث عن", "ابحثي عن", "دور علي", "دوري علي", "ابحث", "ابحثي", "دور",
                                          "search for", "search", "look up", "google", "suche nach", "such nach", "suche", "such"]
     private static let homeAlone = ["الرئيسيه", "الشاشه الرئيسيه", "home", "go home", "startseite"]
+    private static let leftWords = ["يسار", "اليسار", "شمال", "الشمال", "left", "links"]
+    private static let rightWords = ["يمين", "اليمين", "right", "rechts"]
     private static let timeWords = ["الساعه", "الوقت", "time", "uhr", "spat", "uhrzeit"]
     private static let dateWords = ["التاريخ", "اليوم", "date", "datum", "today", "heute"]
     private static let weatherWords = ["الطقس", "طقس", "الجو", "جو", "الحراره", "حراره", "weather", "temperature", "wetter", "temperatur"]
@@ -175,6 +215,8 @@ enum RayaMatcher {
         if has(words, restoreWords) { return .restore(kind) }
         if has(words, largerWords) { return .resize(kind, larger: true) }
         if has(words, smallerWords) { return .resize(kind, larger: false) }
+        if has(words, leftWords) { return .moveSide(kind, left: true) }
+        if has(words, rightWords) { return .moveSide(kind, left: false) }
         if has(words, moveWords) { return .move(kind) }
         if has(words, openWords) { return kind == .home ? .goHome : .open(kind) }
         // The window's name alone: open it.

@@ -39,6 +39,10 @@ final class Raya: NSObject {
     private var categoryBefore: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     private let synthesizer = AVSpeechSynthesizer()
     private var afterSpeech: Phase = .off
+    /// When speaking or thinking must be over by. The speech synthesizer sometimes never reports
+    /// the end of an utterance; Raya then waited for it forever and stopped listening after her
+    /// first answer (second phone round, 2026-11-30).
+    private var phaseDeadline: Double = 0
     private var heardLine = ""
     private var replyLine = ""
     private var statusUntil: Double = 0
@@ -115,8 +119,18 @@ final class Raya: NSObject {
                 stopListening()
                 handle(text)
             }
-        case .thinking, .speaking:
-            break
+        case .speaking:
+            if now > phaseDeadline && !synthesizer.isSpeaking {
+                log("[Raya] Speech end not reported; listening again")
+                finishedSpeaking()
+            }
+        case .thinking:
+            if now > phaseDeadline {
+                log("[Raya] No answer in time; listening again")
+                gemini?.cancel()
+                phase = .off
+                restartAt = now
+            }
         }
     }
 
@@ -168,6 +182,9 @@ final class Raya: NSObject {
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
             if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+            // Tells recognition to expect her name: without it "يا رايا" came out as other words
+            // and she answered about one call in three (second phone round, 2026-11-30).
+            request.contextualStrings = RayaMatcher.contextualStrings
             let engine = AVAudioEngine()
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
@@ -285,6 +302,7 @@ final class Raya: NSObject {
             return
         }
         phase = .thinking
+        phaseDeadline = CACurrentMediaTime() + 25
         show(heard: text, reply: RayaPhrases.thinking(language), seconds: 15)
         let client = GeminiClient(apiKey: key, model: model)
         let language = self.language
@@ -334,6 +352,7 @@ final class Raya: NSObject {
                 return
             }
             phase = .thinking
+        phaseDeadline = CACurrentMediaTime() + 25
             show(heard: heard, reply: RayaPhrases.thinking(language), seconds: 12)
             let language = self.language
             Task { @MainActor [weak self] in
@@ -398,6 +417,8 @@ final class Raya: NSObject {
         } catch {
             log("[Raya] Audio for speaking: \(error.localizedDescription)")
         }
+        // About 0.12 s a character, plus room; checked against isSpeaking before giving up on it.
+        phaseDeadline = CACurrentMediaTime() + min(30, 2 + Double(text.count) * 0.12)
         synthesizer.speak(utterance)
     }
 
@@ -477,6 +498,7 @@ extension RayaCommand {
         case .restore(let k): "restore \(k.rawValue)"
         case .resize(let k, let larger): "resize \(k.rawValue) \(larger ? "larger" : "smaller")"
         case .move(let k): "move \(k.rawValue)"
+        case .moveSide(let k, let left): "move \(k.rawValue) \(left ? "left" : "right")"
         case .recentre: "recentre"
         case .goHome: "home"
         case .openURL: "open a page"
