@@ -627,13 +627,16 @@ final class MediaApp {
         return min(2 * .pi, max(.pi / 3, aspect * .pi / 3))
     }
 
-    /// The flat frame's size: 1.6 m wide, the picture's shape.
+    /// The flat frame's size: 1.6 m wide at the window's usual width, the picture's shape. It
+    /// follows the window's width, so resizing the window with the hands resizes the picture
+    /// (this fork; it was always 1.6 m).
     func flatQuad() -> [QuadVertex] {
         var w = window
+        let usual = AppWindow.widths[1]
         let aspect: Float
         if let current, current.pixelSize.height > 0 { aspect = Float(current.pixelSize.width / current.pixelSize.height) } else { aspect = 16.0 / 9.0 }
         let layoutAspect: Float = format.layout == MediaLayoutSideBySide && eyes == nil ? aspect / 2 : (format.layout == MediaLayoutTopBottom && eyes == nil ? aspect * 2 : aspect)
-        w.widthMeters = 1.6
+        w.widthMeters = 1.6 * (window.widthMeters > 0 ? window.widthMeters / usual : 1)
         w.aspect = layoutAspect
         return w.quad
     }
