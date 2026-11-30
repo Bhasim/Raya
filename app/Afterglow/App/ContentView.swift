@@ -14,6 +14,17 @@ struct ContentView: View {
     @State private var editingCity = false
     @State private var cityText = ""
     @AppStorage("raya.diagnostic") private var rayaDiagnostic = false
+    @AppStorage("raya.voiceSource") private var voiceSource = "phone"
+    @AppStorage("raya.geminiVoice") private var geminiVoice = GeminiSpeech.defaultVoice
+    @State private var voiceRevision = 0
+
+    private var rayaLanguage: RayaLanguage { RayaLanguage(rawValue: settings.rayaLanguage) ?? .arabic }
+
+    /// The phone's voice for the chosen language: "" is automatic (a woman's voice, best quality).
+    private var phoneVoice: Binding<String> {
+        Binding(get: { _ = voiceRevision; return UserDefaults.standard.string(forKey: Raya.voiceKey(rayaLanguage)) ?? "" },
+                set: { UserDefaults.standard.set($0, forKey: Raya.voiceKey(rayaLanguage)); voiceRevision += 1 })
+    }
 
     var body: some View {
         // An overlay, so its size never changes the Metal view's: as a sibling in a stack the old
@@ -75,6 +86,18 @@ struct ContentView: View {
                 Picker("Raya's language", selection: $settings.rayaLanguage) {
                     ForEach(RayaLanguage.allCases, id: \.rawValue) { Text(verbatim: $0.name).tag($0.rawValue) }
                 }
+                Picker("Voice source", selection: $voiceSource) {
+                    Text("iPhone voice").tag("phone")
+                    Text("Gemini voice").tag("gemini")
+                }
+                Picker("Raya's voice", selection: phoneVoice) {
+                    Text("Automatic: a woman's voice").tag("")
+                    ForEach(Raya.choices(for: rayaLanguage)) { Text(verbatim: $0.label).tag($0.id) }
+                }
+                Picker("Gemini voice", selection: $geminiVoice) {
+                    ForEach(GeminiSpeech.voices) { Text(verbatim: $0.name + " · " + $0.style).tag($0.name) }
+                }
+                Button("Hear the voice") { model.renderer?.raya?.preview() }
                 Button("Gemini API key…") { keyText = ""; editingKey = true }
                 Button("Raya's weather city…") {
                     cityText = UserDefaults.standard.string(forKey: "raya.city") ?? ""
@@ -159,7 +182,7 @@ struct MetalView: UIViewRepresentable {
     func updateUIView(_ uiView: MetalLayerView, context: Context) {}
 }
 
-final class MetalLayerView: UIView, UIKeyInput {
+final class MetalLayerView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     var model: StereoModel?
     private var displayLink: CADisplayLink?
     private var frameRate = 0
@@ -241,7 +264,14 @@ final class MetalLayerView: UIView, UIKeyInput {
         addGestureRecognizer(hold)
         // The phone view's two-finger pinch resizes the window in the middle (this fork).
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+        pinch.delegate = self
         addGestureRecognizer(pinch)
+        // Two fingers dragging move the window at the centre, at the same time as a pinch resizes it.
+        let twoPan = UIPanGestureRecognizer(target: self, action: #selector(twoFingerPanned(_:)))
+        twoPan.minimumNumberOfTouches = 2
+        twoPan.maximumNumberOfTouches = 2
+        twoPan.delegate = self
+        addGestureRecognizer(twoPan)
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
         pan.maximumNumberOfTouches = 1
         addGestureRecognizer(pan)
@@ -266,6 +296,22 @@ final class MetalLayerView: UIView, UIKeyInput {
         guard Settings.shared.phoneView else { return }
         let ended = gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed
         model?.renderer?.screenPinched(scale: Float(gesture.scale), ended: ended)
+    }
+
+    private var lastTwoPan = CGPoint.zero
+
+    @objc private func twoFingerPanned(_ gesture: UIPanGestureRecognizer) {
+        guard Settings.shared.phoneView, bounds.width > 0, bounds.height > 0 else { return }
+        let t = gesture.translation(in: self)
+        if gesture.state == .began { lastTwoPan = .zero }
+        let dx = Float((t.x - lastTwoPan.x) / bounds.width), dy = Float((t.y - lastTwoPan.y) / bounds.height)
+        lastTwoPan = t
+        model?.renderer?.screenTwoFingerPanned(dx: dx, dy: dy)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        (gestureRecognizer is UIPinchGestureRecognizer && other is UIPanGestureRecognizer)
+            || (gestureRecognizer is UIPanGestureRecognizer && other is UIPinchGestureRecognizer)
     }
 
     @objc private func held(_ gesture: UILongPressGestureRecognizer) {

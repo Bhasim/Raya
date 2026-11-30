@@ -249,6 +249,7 @@ final class RayaTests: XCTestCase {
                                        .passthrough(nil), .hands(false), .surfaces(true), .openSite(.tiktok), .moveSide(.games, left: true)]
         for language in RayaLanguage.allCases {
             for command in commands { XCTAssertFalse(RayaPhrases.done(command, language).isEmpty) }
+            XCTAssertFalse(RayaPhrases.sample(language).isEmpty)
             XCTAssertFalse(RayaPhrases.time(Date(), language).isEmpty)
             XCTAssertFalse(RayaPhrases.date(Date(), language).isEmpty)
         }

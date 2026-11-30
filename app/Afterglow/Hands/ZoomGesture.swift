@@ -12,8 +12,8 @@ struct ZoomGesture: Equatable, Sendable {
     var content: Bool
     var startText: Int
 
-    static let minWidth: Float = 0.5
-    static let maxWidth: Float = 4.5
+    static let minWidth: Float = 0.25
+    static let maxWidth: Float = 6.0
     /// Hands closer than this when the gesture starts are one gesture, not a distance to scale.
     static let minStartDistance: Float = 0.05
 

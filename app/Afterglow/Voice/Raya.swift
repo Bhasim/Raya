@@ -16,7 +16,9 @@ import simd
 final class Raya: NSObject {
     enum Phase: Equatable { case off, waiting, command, thinking, speaking }
 
-    private(set) var phase: Phase = .off
+    private(set) var phase: Phase = .off {
+        didSet { if phase != oldValue { log("[Raya] \(oldValue) -> \(phase)") } }
+    }
     /// Carries out a command; false when it could not (the window isn't open).
     var perform: ((RayaCommand) -> Bool)?
     let panel: ScenePanel
@@ -48,6 +50,16 @@ final class Raya: NSObject {
     private var statusUntil: Double = 0
     private var gemini: Task<Void, Never>?
     private var toldWakeInEnglish = false
+    /// After an answer she keeps listening for the next command without her name, for a few
+    /// seconds (the owner: she took one command and then stopped).
+    private var followUp = false
+    private var pendingFollow = false
+    private var lastReplyNorm = ""
+    /// The phone's speech once never ended and stayed "speaking": she then uses the plain voice.
+    private var speechHung = false
+    private var player: AVAudioPlayer?
+    private var speechToken = 0
+    private var observers: [NSObjectProtocol] = []
 
     /// A wake phrase then this long without a new word ends the sentence.
     static let pause = 1.2
@@ -64,6 +76,27 @@ final class Raya: NSObject {
         panel.pane.widthMeters = 0.9
         super.init()
         synthesizer.delegate = self
+        // A phone call, Siri or a route change stops the microphone without telling the
+        // recogniser; she then went deaf until the app restarted.
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
+            MainActor.assumeIsolated { self?.audioChanged(began ? "interruption began" : "interruption ended") }
+        })
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.audioChanged("audio engine changed") }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.audioChanged("media services reset") }
+        })
+    }
+
+    private func audioChanged(_ why: String) {
+        guard phase == .waiting || phase == .command else { return }
+        log("[Raya] \(why): listening again")
+        stopListening()
+        phase = .off
+        restartAt = CACurrentMediaTime() + 0.5
     }
 
     var language: RayaLanguage { RayaLanguage(rawValue: settings.rayaLanguage) ?? .arabic }
@@ -104,7 +137,11 @@ final class Raya: NSObject {
         guard permission == true else { return }
         switch phase {
         case .off:
-            if now >= restartAt { startListening(.waiting, now: now) }
+            if now >= restartAt {
+                let follow = pendingFollow
+                pendingFollow = false
+                startListening(follow ? .command : .waiting, now: now)
+            }
         case .waiting:
             if wakeRemainder != nil, now - lastChange > Self.pause {
                 woke(now: now)
@@ -117,11 +154,24 @@ final class Raya: NSObject {
             if (said && now - lastChange > Self.pause) || now - taskStarted > Self.commandWindow {
                 let text = transcript
                 stopListening()
-                handle(text)
+                if followUp && !said {
+                    // Nothing more was said: back to waiting for her name, without a word.
+                    followUp = false
+                    phase = .off
+                    restartAt = now + 0.2
+                } else {
+                    handle(text)
+                }
             }
         case .speaking:
-            if now > phaseDeadline && !synthesizer.isSpeaking {
-                log("[Raya] Speech end not reported; listening again")
+            // Not asked of the synthesizer: it can say "speaking" for ever without a sound (the
+            // third phone round's log: nothing after her first answer, 90 s later still "speaking").
+            if now > phaseDeadline {
+                log("[Raya] Speech did not end in time (synthesizer speaking: \(synthesizer.isSpeaking)); stopped, listening again")
+                speechHung = true
+                synthesizer.stopSpeaking(at: .immediate)
+                player?.stop()
+                player = nil
                 finishedSpeaking()
             }
         case .thinking:
@@ -239,6 +289,7 @@ final class Raya: NSObject {
         let remainder = (wakeRemainder ?? "").trimmingCharacters(in: .whitespaces)
         let sameLanguage = listeningLocale.hasPrefix(language.code)
         stopListening()
+        followUp = false
         log("[Raya] Wake phrase heard")
         // A short tone the moment she hears her name, so the user knows she is listening.
         AudioServicesPlaySystemSound(1113)
@@ -289,8 +340,19 @@ final class Raya: NSObject {
     // MARK: Understanding
 
     private func handle(_ raw: String) {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Her name said again in the follow-up: what comes after it is the command.
+        if let after = RayaMatcher.afterWake(text), !after.isEmpty { text = after }
         guard !text.isEmpty else { speak(RayaPhrases.say(.heardNothing, language), then: .off); return }
+        // The microphone can catch the end of her own answer: that is not a command.
+        let heardNorm = RayaMatcher.normalize(text)
+        if !lastReplyNorm.isEmpty, followUp, lastReplyNorm.contains(heardNorm) || heardNorm.contains(lastReplyNorm) {
+            log("[Raya] Ignored her own voice")
+            followUp = false
+            phase = .off
+            restartAt = CACurrentMediaTime() + 0.2
+            return
+        }
         if let command = RayaMatcher.match(text) {
             log("[Raya] Understood on the phone")
             run([command], heard: text)
@@ -321,18 +383,18 @@ final class Raya: NSObject {
                 case .offline: situation = .offline
                 case .server, .badResponse: situation = .failed
                 }
-                self?.answer(heard: text, RayaPhrases.say(situation, language))
+                self?.answer(heard: text, RayaPhrases.say(situation, language), follow: false)
                 return
             } catch {
                 log("[Raya] Gemini failed: \(error.localizedDescription)")
-                self?.answer(heard: text, RayaPhrases.say(.failed, language))
+                self?.answer(heard: text, RayaPhrases.say(.failed, language), follow: false)
                 return
             }
             guard let self else { return }
             switch reply {
             case .commands(let commands): self.run(commands, heard: text)
             case .text(let answer): self.answer(heard: text, answer)
-            case .nothing: self.answer(heard: text, RayaPhrases.say(.didNotUnderstand, language))
+            case .nothing: self.answer(heard: text, RayaPhrases.say(.didNotUnderstand, language), follow: false)
             }
         }
     }
@@ -391,22 +453,21 @@ final class Raya: NSObject {
         answer(heard: heard, replies.joined(separator: ". "), credit: credit)
     }
 
-    private func answer(heard: String, _ reply: String, credit: String? = nil) {
+    private func answer(heard: String, _ reply: String, credit: String? = nil, follow: Bool = true) {
         // Open-Meteo's licence asks for its name beside its data: it stays on the line, unspoken.
         show(heard: heard, reply: credit.map { reply + "  · " + $0 } ?? reply, seconds: 8)
-        speak(reply, then: .off, show: false)
+        followUp = follow
+        lastReplyNorm = RayaMatcher.normalize(reply)
+        speak(reply, then: follow ? .command : .off, show: false)
     }
 
     // MARK: Speaking
 
-    private func speak(_ text: String, then next: Phase, show showLine: Bool = true) {
-        if showLine { show(heard: heardLine, reply: text, seconds: 4) }
-        afterSpeech = next
-        phase = .speaking
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = Self.voice(for: language)
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
-        if !settings.rayaEnabled || !suspended.isEmpty { phase = .off; return }
+    /// The voice source: the iPhone's own (default) or Gemini's (this fork, gear menu).
+    static var usesGeminiVoice: Bool { UserDefaults.standard.string(forKey: "raya.voiceSource") == "gemini" }
+    static var geminiVoiceName: String { UserDefaults.standard.string(forKey: "raya.geminiVoice") ?? "Kore" }
+
+    private func prepareSpeakerSession() {
         do {
             let session = AVAudioSession.sharedInstance()
             if categoryBefore == nil { categoryBefore = (session.category, session.mode, session.categoryOptions) }
@@ -417,22 +478,131 @@ final class Raya: NSObject {
         } catch {
             log("[Raya] Audio for speaking: \(error.localizedDescription)")
         }
-        // About 0.12 s a character, plus room; checked against isSpeaking before giving up on it.
+    }
+
+    private func speak(_ text: String, then next: Phase, show showLine: Bool = true) {
+        if showLine { show(heard: heardLine, reply: text, seconds: 4) }
+        afterSpeech = next
+        phase = .speaking
+        if !settings.rayaEnabled || !suspended.isEmpty { phase = .off; return }
+        prepareSpeakerSession()
+        speechToken += 1
+        let token = speechToken
+        if Self.usesGeminiVoice, let key = RayaKeyStore.load() {
+            // Gemini's voice: only the reply's words go to Google. If it fails, the phone speaks.
+            phaseDeadline = CACurrentMediaTime() + 25
+            let voice = Self.geminiVoiceName
+            Task { @MainActor [weak self] in
+                do {
+                    let wav = try await GeminiSpeech(apiKey: key, voice: voice).synthesize(text)
+                    guard let self, self.speechToken == token, self.phase == .speaking else { return }
+                    let player = try AVAudioPlayer(data: wav)
+                    player.delegate = self
+                    self.player = player
+                    self.phaseDeadline = CACurrentMediaTime() + player.duration + 3
+                    log("[Raya] Speaking with Gemini voice \(voice) (\(String(format: "%.1f", player.duration)) s)")
+                    if !player.play() { throw GeminiSpeech.Failure.badAudio }
+                } catch {
+                    log("[Raya] Gemini voice failed (\(error)); the phone speaks instead")
+                    guard let self, self.speechToken == token, self.phase == .speaking else { return }
+                    self.speakWithPhone(text)
+                }
+            }
+            return
+        }
+        speakWithPhone(text)
+    }
+
+    private func speakWithPhone(_ text: String) {
+        let utterance = AVSpeechUtterance(string: text)
+        let voice = Self.voice(for: language, plain: speechHung)
+        utterance.voice = voice
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        // About 0.12 s a character, plus room: past it she stops waiting for the synthesizer.
         phaseDeadline = CACurrentMediaTime() + min(30, 2 + Double(text.count) * 0.12)
+        log("[Raya] Speaking with \(voice?.name ?? "the default voice") (quality \(voice?.quality.rawValue ?? 0))")
         synthesizer.speak(utterance)
     }
 
-    /// A female voice in the language when the phone has one, the best quality first.
-    static func voice(for language: RayaLanguage) -> AVSpeechSynthesisVoice? {
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(language.code) }
-        let preferred = voices.filter { $0.language == language.localeID }
-        let pool = preferred.isEmpty ? voices : preferred
-        let sorted = pool.sorted { a, b in
-            // The best quality first (an enhanced or premium voice the user downloaded), then female.
-            if a.quality != b.quality { return a.quality.rawValue > b.quality.rawValue }
-            return a.gender == .female && b.gender != .female
+    /// Says a sample in the chosen voice (gear menu). With Raya on it goes through her own
+    /// turn-taking; with her off it plays on its own.
+    func preview() {
+        let sample = RayaPhrases.sample(language)
+        if settings.rayaEnabled {
+            if phase == .waiting || phase == .command { stopListening() }
+            phase = .off
+            pendingFollow = false
+            followUp = false
+            speak(sample, then: .off)
+            return
         }
-        return sorted.first ?? AVSpeechSynthesisVoice(language: language.localeID)
+        speechToken += 1
+        let token = speechToken
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, options: [.mixWithOthers])
+        try? session.setActive(true)
+        if Self.usesGeminiVoice, let key = RayaKeyStore.load() {
+            let voice = Self.geminiVoiceName
+            Task { @MainActor [weak self] in
+                guard let wav = try? await GeminiSpeech(apiKey: key, voice: voice).synthesize(sample), self?.speechToken == token,
+                      let player = try? AVAudioPlayer(data: wav) else { self?.previewWithPhone(sample); return }
+                self?.player = player
+                player.play()
+            }
+        } else {
+            previewWithPhone(sample)
+        }
+    }
+
+    private func previewWithPhone(_ text: String) {
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = Self.voice(for: language, plain: false)
+        synthesizer.speak(utterance)
+    }
+
+    // MARK: Voices
+
+    /// One of the phone's voices for a language, as the gear menu lists it.
+    struct VoiceChoice: Identifiable, Equatable {
+        let id: String
+        let name: String
+        /// "♀" or "♂", then stars for an enhanced (★) or premium (★★) voice.
+        let label: String
+    }
+
+    static func voiceKey(_ l: RayaLanguage) -> String { "raya.voice." + l.code }
+
+    private static func ranked(_ language: RayaLanguage) -> [AVSpeechSynthesisVoice] {
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(language.code) }
+        let exact = voices.filter { $0.language == language.localeID }
+        return (exact.isEmpty ? voices : exact).sorted { a, b in
+            // A woman's voice first, then the best quality, then by name.
+            if (a.gender == .female) != (b.gender == .female) { return a.gender == .female }
+            if a.quality != b.quality { return a.quality.rawValue > b.quality.rawValue }
+            return a.name < b.name
+        }
+    }
+
+    static func choices(for language: RayaLanguage) -> [VoiceChoice] {
+        AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(language.code) }
+            .sorted { a, b in
+                if (a.gender == .female) != (b.gender == .female) { return a.gender == .female }
+                if a.quality != b.quality { return a.quality.rawValue > b.quality.rawValue }
+                return a.name < b.name
+            }
+            .map { v in
+                let sex = v.gender == .female ? "♀" : (v.gender == .male ? "♂" : "·")
+                let stars = v.quality.rawValue >= 3 ? " ★★" : (v.quality.rawValue == 2 ? " ★" : "")
+                return VoiceChoice(id: v.identifier, name: v.name, label: sex + " " + v.name + stars)
+            }
+    }
+
+    /// The chosen voice, else a woman's voice of the best quality; `plain` after a hang: the
+    /// language's default voice.
+    static func voice(for language: RayaLanguage, plain: Bool) -> AVSpeechSynthesisVoice? {
+        if plain { return AVSpeechSynthesisVoice(language: language.localeID) }
+        if let id = UserDefaults.standard.string(forKey: voiceKey(language)), !id.isEmpty, let v = AVSpeechSynthesisVoice(identifier: id) { return v }
+        return ranked(language).first ?? AVSpeechSynthesisVoice(language: language.localeID)
     }
 
     fileprivate func finishedSpeaking() {
@@ -440,10 +610,16 @@ final class Raya: NSObject {
         let next = afterSpeech
         afterSpeech = .off
         phase = .off
+        player = nil
+        let now = CACurrentMediaTime()
         if next == .command {
-            startListening(.command, now: CACurrentMediaTime())
+            // The next command, without her name, after a breath: the end of her own voice is
+            // not caught (restartAt), and nothing said in time returns her to waiting.
+            pendingFollow = true
+            restartAt = now + 0.45
         } else {
-            restartAt = CACurrentMediaTime() + 0.3
+            pendingFollow = false
+            restartAt = now + 0.3
         }
     }
 
@@ -478,12 +654,23 @@ final class Raya: NSObject {
     }
 }
 
-extension Raya: AVSpeechSynthesizerDelegate {
+extension Raya: AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        Task { @MainActor in log("[Raya] Speech started") }
+    }
+
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.finishedSpeaking() }
+        Task { @MainActor in
+            self.speechHung = false
+            self.finishedSpeaking()
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.finishedSpeaking() }
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in self.finishedSpeaking() }
     }
 }

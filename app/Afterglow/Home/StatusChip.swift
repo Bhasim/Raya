@@ -11,8 +11,10 @@ final class StatusChip {
     let panel: ScenePanel
 
     init(device: MTLDevice) {
-        panel = ScenePanel(device: device, pixelWidth: 900, pixelHeight: 170)
-        panel.pane.widthMeters = 0.34
+        // Wide enough for heat, battery and time on one line (the first version wrapped the
+        // percent onto a second line and hid the heat; owner's screenshot, 2026-11-30).
+        panel = ScenePanel(device: device, pixelWidth: 1500, pixelHeight: 170)
+        panel.pane.widthMeters = 0.56
         UIDevice.current.isBatteryMonitoringEnabled = true
     }
 
@@ -44,7 +46,7 @@ final class StatusChip {
         if simd_length(forward) < 1e-3 { forward = SIMD3(0, 0, -1) }
         forward = simd_normalize(forward)
         let right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
-        panel.pane.centre = position + forward * 1.25 + right * 0.40 + SIMD3(0, 0.34, 0)
+        panel.pane.centre = position + forward * 1.25 + right * 0.52 + SIMD3(0, 0.36, 0)
         panel.pane.right = right
         panel.pane.up = SIMD3(0, 1, 0)
     }
@@ -86,15 +88,15 @@ struct StatusChipView: View {
             HStack(spacing: 34) {
                 HStack(spacing: 14) {
                     Circle().fill(heatColor).frame(width: 40, height: 40)
-                    Text(verbatim: StatusChip.heatName(heat))
+                    Text(verbatim: StatusChip.heatName(heat)).lineLimit(1).fixedSize()
                 }
                 if let battery {
                     HStack(spacing: 12) {
                         Image(systemName: batteryIcon)
-                        Text(verbatim: "\(battery)%")
+                        Text(verbatim: "\(battery)%").lineLimit(1).fixedSize()
                     }
                 }
-                Text(verbatim: time).monospacedDigit()
+                Text(verbatim: time).monospacedDigit().lineLimit(1).fixedSize()
             }
             .font(.system(size: 64, weight: .semibold, design: PanelStyle.font))
             .foregroundStyle(PanelStyle.text).legible()

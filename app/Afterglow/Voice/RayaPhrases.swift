@@ -176,6 +176,15 @@ enum RayaPhrases {
         }
     }
 
+    /// A sample sentence for trying a voice out (gear menu).
+    static func sample(_ l: RayaLanguage) -> String {
+        switch l {
+        case .arabic: "أهلاً، أنا رايا. هذا صوتي الآن."
+        case .german: "Hallo, ich bin Raya. So klinge ich jetzt."
+        case .english: "Hi, I'm Raya. This is how I sound now."
+        }
+    }
+
     /// The status line's word for listening.
     static func listening(_ l: RayaLanguage) -> String {
         switch l {

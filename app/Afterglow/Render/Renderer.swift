@@ -59,6 +59,10 @@ final class Renderer {
     /// A resize with the hands or two fingers in progress, and a corner being dragged.
     private var zoom: ZoomGesture?
     private var cornerDrag: WindowKind?
+    /// A pinch kept still on a window grabs it (blue glow) and it follows the hand (Hands/GrabGesture.swift).
+    private var grab = GrabGesture()
+    /// The phone view's two-finger pan since the last frame, in screen fractions.
+    private var phonePan = SIMD2<Float>(0, 0)
     /// The phone view's two-finger pinch: its scale since it began, and whether it ended.
     private var phonePinch: (scale: Float, ended: Bool)?
     private var pinchHeldFrames = 0
@@ -547,6 +551,83 @@ final class Renderer {
         }
     }
 
+    /// The window the pointer is on, else the one nearest where it points.
+    private func windowAtPointer(_ windows: WindowManager, origin: SIMD3<Float>, direction: SIMD3<Float>) -> AppWindow? {
+        if let looked = windows.visible.first(where: { $0.pane.hit(origin: origin, direction: direction) != nil || $0.titleBar.pane.hit(origin: origin, direction: direction) != nil }) { return looked }
+        let ahead = origin + direction * 1.4
+        return windows.visible.min { simd_distance($0.pane.centre, ahead) < simd_distance($1.pane.centre, ahead) }
+    }
+
+    /// Moving a window: a pinch kept still on it for 0.7 s grabs it (it glows blue) and it follows
+    /// the hand, turning round the user, until the pinch is let go; in the phone view two fingers
+    /// dragging on the screen move the window at its centre (this fork, owner 2026-11-30).
+    private func moveWithHands(windows: WindowManager, tracked: [TrackedHandState], origin: SIMD3<Float>, direction: SIMD3<Float>,
+                               time: Double, select: inout Bool) {
+        if settings.phoneView, phonePan != .zero {
+            let pan = phonePan
+            phonePan = .zero
+            if let w = windowAtPointer(windows, origin: origin, direction: direction) {
+                let to = w.pane.centre - origin
+                var flat = to
+                flat.y = 0
+                let distance = max(simd_length(flat), 0.5)
+                let yaw = atan2(to.x, -to.z) + pan.x * 2 * atan(phoneFov.x)
+                let height = to.y - pan.y * 2 * phoneFov.y * distance
+                let forward = SIMD3<Float>(sin(yaw), 0, -cos(yaw))
+                w.pane.centre = origin + forward * distance + SIMD3(0, height, 0)
+                let f = GrabGesture.facing(centre: w.pane.centre, head: origin)
+                w.pane.right = f.right
+                w.pane.up = f.up
+                w.minimized = false
+                w.placeBar()
+            }
+        }
+        // One hand's pinch, on a window, not already a resize or a title-bar drag.
+        let pinches = tracked.filter(\.pinched).map(\.pinchPoint)
+        var pinch: SIMD3<Float>?
+        if pinches.count == 1, zoom == nil, cornerDrag == nil, !windows.isDragging { pinch = pinches[0] }
+        var under: (kind: WindowKind, centre: SIMD3<Float>)?
+        if pinch != nil {
+            for w in windows.visible where w.kind != .gameControls {
+                var hit = w.pane.hit(origin: origin, direction: direction) != nil
+                if !hit, w.kind == .media || w.kind == .files, let media, media.screen == .viewing, !media.isProjected {
+                    hit = media.flatPane().hit(origin: origin, direction: direction) != nil
+                }
+                if hit { under = (w.kind, w.pane.centre); break }
+            }
+        }
+        let before = grab.phase
+        let result = grab.update(time: time, pinch: pinch, under: under, head: origin, centreOf: { windows.window($0)?.pane.centre })
+        for w in windows.windows { w.grabbed = result.phase == .grabbed && result.kind == w.kind }
+        if result.phase != before { log("[Hands] Window \(result.kind?.rawValue ?? "-"): \(before) -> \(result.phase)") }
+        guard let kind = result.kind, let w = windows.window(kind), result.phase != .idle else { return }
+        if let centre = result.centre {
+            w.pane.centre = centre
+            let f = GrabGesture.facing(centre: centre, head: origin)
+            w.pane.right = f.right
+            w.pane.up = f.up
+            w.placeBar()
+        }
+        if result.swallowSelect { select = false }
+        // The glow: a blue frame round the window (or the picture), filling in while the pinch is held.
+        var width = w.pane.widthMeters, height = w.pane.heightMeters
+        if w.kind == .media || w.kind == .files, let media, media.screen == .viewing, !media.isProjected {
+            let size = media.flatSize()
+            width = size.width
+            height = size.height
+        }
+        let margin: Float = 0.025
+        let hw = width / 2 + margin, hh = height / 2 + margin
+        let c = w.pane.centre, r = w.pane.right, u = w.pane.up
+        let corners = [c - r * hw + u * hh, c + r * hw + u * hh, c + r * hw - u * hh, c - r * hw - u * hh]
+        let alpha = 0.3 + 0.65 * result.holdProgress
+        for i in 0..<4 {
+            let a = corners[i], b = corners[(i + 1) % 4]
+            overlay.addBone(a, b, width: 0.07, eye: origin, color: SIMD4(0.2, 0.6, 1.0, alpha * 0.3))
+            overlay.addBone(a, b, width: 0.022, eye: origin, color: SIMD4(0.35, 0.75, 1.0, alpha))
+        }
+    }
+
     /// A site tile or Raya: the browser opens (or comes back) on the site's own tab.
     func openSite(_ site: RayaSite) {
         windows?.close(.home)
@@ -644,6 +725,9 @@ final class Renderer {
     /// A long press on the screen ends an immersive session.
     /// The phone view's two-finger pinch on the screen (MetalLayerView).
     func screenPinched(scale: Float, ended: Bool) { phonePinch = (scale, ended) }
+
+    /// The phone view's two-finger drag: it moves the window at the centre of the screen.
+    func screenTwoFingerPanned(dx: Float, dy: Float) { phonePan += SIMD2(dx, dy) }
 
     func screenHeld() { browser?.endSession() }
     func deskLook(yawDelta: Float, pitchDelta: Float) {
@@ -1184,6 +1268,10 @@ final class Renderer {
         let ridingNow = (games?.current as? GridRide)?.riding ?? false
         if let windows, !lockedNow, !ridingNow, !(browser?.isImmersive ?? false) {
             resizeWithHands(windows: windows, tracked: tracked, origin: pointerOrigin, direction: pointerDirection, select: &select, pinchHeld: pinchHeld)
+            moveWithHands(windows: windows, tracked: tracked, origin: pointerOrigin, direction: pointerDirection, time: t2, select: &select)
+        } else if grab.phase != .idle {
+            grab.reset()
+            windows?.windows.forEach { $0.grabbed = false }
         }
         if let windows, !lockedNow, !ridingNow {
             let result = windows.frame(head: pointerHead, select: select, pinchHeld: pinchHeld, time: t2)
@@ -1198,8 +1286,13 @@ final class Renderer {
                     if let media {
                         media.grid.pane.centre = w.pane.centre; media.grid.pane.right = w.pane.right; media.grid.pane.up = w.pane.up; media.grid.pane.widthMeters = w.pane.widthMeters
                         media.window = w.pane
+                        // A flat picture can be taller than its window's pane: the bar rises above
+                        // it and the controls hang below it, so it never covers them.
+                        var shownHeight = w.pane.heightMeters
+                        if media.screen == .viewing, !media.isProjected { shownHeight = max(shownHeight, media.flatSize().height) }
+                        w.barGap = max(0.015, (shownHeight - w.pane.heightMeters) / 2 + 0.015)
                         media.controls.pane.right = w.pane.right; media.controls.pane.up = w.pane.up
-                        media.controls.pane.centre = w.pane.centre - w.pane.up * (w.pane.heightMeters / 2 + 0.1)
+                        media.controls.pane.centre = w.pane.centre - w.pane.up * (shownHeight / 2 + 0.1)
                         media.controls.pane.widthMeters = w.pane.widthMeters
                     }
                 case .games:
@@ -1758,7 +1851,10 @@ final class Renderer {
             if let quadBuffer {
                 encoder.setRenderPipelineState(quadPipeline)
                 encoder.setVertexBuffer(quadBuffer, offset: 0, index: 1)
-                for (_, texture, tint, slot) in quads {
+                // Raya's line and the status chip (slots 29 and 30) are drawn after the picture, so a
+                // photo never covers them (the owner's screenshot, 2026-11-30).
+                let topSlots: Set<Int> = [29, 30]
+                for (_, texture, tint, slot) in quads where !topSlots.contains(slot) {
                     var tint = tint
                     encoder.setFragmentTexture(texture, index: 0)
                     encoder.setFragmentBytes(&tint, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
@@ -1770,6 +1866,13 @@ final class Renderer {
                     encoder.setFragmentTexture(mediaTextures.picture ?? mediaTextures.eyes, index: 0)
                     encoder.setFragmentTexture(mediaTextures.eyes ?? eyeTexture, index: 1)
                     encoder.drawPrimitives(type: .triangle, vertexStart: 7 * 6, vertexCount: 6)
+                    encoder.setRenderPipelineState(quadPipeline)
+                }
+                for (_, texture, tint, slot) in quads where topSlots.contains(slot) {
+                    var tint = tint
+                    encoder.setFragmentTexture(texture, index: 0)
+                    encoder.setFragmentBytes(&tint, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+                    encoder.drawPrimitives(type: .triangle, vertexStart: slot * 6, vertexCount: 6)
                 }
             }
             if let overlayBuffer {

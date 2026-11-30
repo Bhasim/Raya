@@ -627,19 +627,29 @@ final class MediaApp {
         return min(2 * .pi, max(.pi / 3, aspect * .pi / 3))
     }
 
-    /// The flat frame's size: 1.6 m wide at the window's usual width, the picture's shape. It
-    /// follows the window's width, so resizing the window with the hands resizes the picture
-    /// (this fork; it was always 1.6 m).
-    func flatQuad() -> [QuadVertex] {
-        var w = window
-        let usual = AppWindow.widths[1]
+    /// The flat picture's size at the window's current width (this fork): fitted to a box of 1.6 m
+    /// by 1.0 m at the window's usual width, so a portrait photo no longer towers over the view,
+    /// and scaled with the window, so resizing it (by hand too) resizes the picture.
+    func flatSize() -> (width: Float, height: Float) {
         let aspect: Float
         if let current, current.pixelSize.height > 0 { aspect = Float(current.pixelSize.width / current.pixelSize.height) } else { aspect = 16.0 / 9.0 }
         let layoutAspect: Float = format.layout == MediaLayoutSideBySide && eyes == nil ? aspect / 2 : (format.layout == MediaLayoutTopBottom && eyes == nil ? aspect * 2 : aspect)
-        w.widthMeters = 1.6 * (window.widthMeters > 0 ? window.widthMeters / usual : 1)
-        w.aspect = layoutAspect
-        return w.quad
+        let scale = window.widthMeters > 0 ? window.widthMeters / AppWindow.widths[1] : 1
+        let width = min(1.6, 1.0 * layoutAspect) * scale
+        return (width, width / max(layoutAspect, 0.05))
     }
+
+    /// The picture as a pane, for the gaze and the hands to hit.
+    func flatPane() -> BrowserWindow {
+        var w = window
+        let size = flatSize()
+        w.widthMeters = size.width
+        w.aspect = size.width / max(size.height, 0.001)
+        return w
+    }
+
+    /// The flat frame's quad.
+    func flatQuad() -> [QuadVertex] { flatPane().quad }
 
     /// Per frame: the current video frame, and the panels.
     func frame(hostTime: Double) -> (picture: MTLTexture?, eyes: MTLTexture?) {

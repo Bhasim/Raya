@@ -43,6 +43,10 @@ final class AppWindow {
     let titleBar: ScenePanel
     var minimized = false
     var moving = false
+    /// Held by the hand (a pinch kept still on it): the title bar and a frame glow blue.
+    var grabbed = false {
+        didSet { if grabbed != oldValue { layoutBar() } }
+    }
     /// The bar hidden with the app's own controls (the media viewer's hide), out of the gaze too.
     var barHidden = false
     var grabDistance: Float = 1.3
@@ -65,9 +69,9 @@ final class AppWindow {
         b.append(.init(id: "close", rect: CGRect(x: 0.02, y: 0.08, width: 0.08, height: 0.84), label: String(localized: "Close"), icon: "xmark", style: .round, light: 1))
         b.append(.init(id: "minimize", rect: CGRect(x: 0.105, y: 0.08, width: 0.08, height: 0.84), label: String(localized: "Minimize"), icon: "minus", style: .round, light: 2))
         b.append(.init(id: "larger", rect: CGRect(x: 0.19, y: 0.08, width: 0.08, height: 0.84), label: String(localized: "Size"), icon: "arrow.up.left.and.arrow.down.right", style: .round, light: 3))
-        b.append(.init(id: "title", rect: CGRect(x: 0.29, y: 0.05, width: 0.58, height: 0.9), label: kind.title, wide: true, icon: "line.3.horizontal", style: .pill, accent: moving))
+        b.append(.init(id: "title", rect: CGRect(x: 0.29, y: 0.05, width: 0.58, height: 0.9), label: kind.title, wide: true, icon: "line.3.horizontal", style: .pill, accent: moving || grabbed))
         b.append(.init(id: "move", rect: CGRect(x: 0.89, y: 0.05, width: 0.095, height: 0.9), label: String(localized: "Move"), icon: moving ? "mappin.and.ellipse" : "arrow.up.and.down.and.arrow.left.and.right", style: .round, accent: moving))
-        titleBar.set(buttons: b, version: "bar|\(kind.rawValue)|\(moving)|\(sizeIndex)")
+        titleBar.set(buttons: b, version: "bar|\(kind.rawValue)|\(moving)|\(grabbed)|\(sizeIndex)")
     }
 
     /// The bar sits above the pane, the same width.
@@ -212,6 +216,9 @@ final class WindowManager {
         onClose?(kind)
         log("[Windows] Closed \(kind.rawValue)")
     }
+
+    /// A title-bar drag is in progress.
+    var isDragging: Bool { dragging != nil }
 
     /// Ends a title-bar drag: a two-hand zoom or a corner resize takes the window instead.
     func cancelDrag() { dragging = nil }
