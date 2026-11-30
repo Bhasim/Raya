@@ -7,6 +7,10 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var settings = Settings.shared
     @StateObject private var model = StereoModel()
+    @State private var editingKey = false
+    @State private var editingModel = false
+    @State private var keyText = ""
+    @State private var modelText = ""
 
     var body: some View {
         // An overlay, so its size never changes the Metal view's: as a sibling in a stack the old
@@ -16,6 +20,32 @@ struct ContentView: View {
             .contentShape(Rectangle())
             .overlay(alignment: .topTrailing) { cog }
             .background(Color.black)
+            .alert("Gemini API key", isPresented: $editingKey) {
+                SecureField("Paste the key", text: $keyText)
+                Button("Save") {
+                    RayaKeyStore.save(keyText)
+                    keyText = ""
+                }
+                if RayaKeyStore.hasKey {
+                    Button("Remove the key", role: .destructive) { RayaKeyStore.delete() }
+                }
+                Button("Cancel", role: .cancel) { keyText = "" }
+            } message: {
+                Text("Raya sends only the words you say to Gemini. The key stays in this iPhone's Keychain.")
+            }
+            .alert("Gemini model", isPresented: $editingModel) {
+                TextField(GeminiClient.defaultModel, text: $modelText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Save") {
+                    let trimmed = modelText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty { UserDefaults.standard.removeObject(forKey: "raya.model") }
+                    else { UserDefaults.standard.set(GeminiClient.safeModel(trimmed), forKey: "raya.model") }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Leave it empty for the default model.")
+            }
     }
 
     private var cog: some View {
@@ -24,6 +54,19 @@ struct ContentView: View {
             Toggle("3DoF", isOn: Binding(get: { settings.degreesOfFreedom == 3 },
                                          set: { settings.degreesOfFreedom = $0 ? 3 : 6 }))
             Toggle("Phone view", isOn: $settings.phoneView)
+            Section {
+                Toggle("Raya voice assistant", isOn: $settings.rayaEnabled)
+                Picker("Raya's language", selection: $settings.rayaLanguage) {
+                    ForEach(RayaLanguage.allCases, id: \.rawValue) { Text(verbatim: $0.name).tag($0.rawValue) }
+                }
+                Button("Gemini API key…") { keyText = ""; editingKey = true }
+                Button("Gemini model…") {
+                    modelText = UserDefaults.standard.string(forKey: "raya.model") ?? ""
+                    editingModel = true
+                }
+            } header: {
+                Text(verbatim: "Raya")
+            }
         } label: {
             Image(systemName: "gearshape.fill")
                 .font(.system(size: 18, weight: .medium))
@@ -65,13 +108,18 @@ final class StereoModel: ObservableObject {
             dictation.stop()
             return
         }
+        // Raya gives the microphone up while the dictation has it.
+        renderer.raya?.setSuspended("dictation", true)
         Task { @MainActor in
-            guard await dictation.requestPermission() else { return }
+            guard await dictation.requestPermission() else { renderer.raya?.setSuspended("dictation", false); return }
             dictation.start { text in
+                renderer.raya?.setSuspended("dictation", false)
                 guard !text.isEmpty else { return }
                 if renderer.places != nil, renderer.isPromptingForPlace { renderer.places?.generate(prompt: text); renderer.endPlacePrompt() }
                 else if let media = renderer.media, media.isFiles { media.type(text) } else { renderer.browser?.type(text) }
             }
+            // It may not have started (no recogniser for the language): Raya takes the microphone back.
+            if !dictation.listening { renderer.raya?.setSuspended("dictation", false) }
         }
     }
 }

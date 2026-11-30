@@ -52,6 +52,8 @@ final class Renderer {
     private var settingsWindow: SettingsWindow?
     private var music: MusicApp?
     private(set) var lock: AppLock?
+    /// Raya, the voice assistant (Voice/Raya.swift).
+    private(set) var raya: Raya?
     private var pinchHeldFrames = 0
     private var promptingForPlace = false
     private var placeEdit = TextEdit()
@@ -253,6 +255,9 @@ final class Renderer {
         settingsWindow.onSetPasscode = { [weak self] in self?.lock?.beginSettingNew() }
         settingsWindow.onRemovePasscode = { [weak self] in self?.lock?.removePasscode() }
         self.settingsWindow = settingsWindow
+        let raya = Raya(device: device, settings: settings)
+        raya.perform = { [weak self] command in self?.performRaya(command) ?? false }
+        self.raya = raya
         wireSource()
         let toolbar = Toolbar(device: device, settings: settings)
         toolbar.onLaunch = { [weak self] app in self?.launch(app) }
@@ -399,6 +404,72 @@ final class Renderer {
     func endPlacePrompt() { promptingForPlace = false }
     func appBackgrounded() { lock?.backgrounded() }
     func appForegrounded() { lock?.foregrounded() }
+
+    /// Carries out one of Raya's commands with the app's own window and browser calls. False when
+    /// it names a window that isn't open.
+    func performRaya(_ command: RayaCommand) -> Bool {
+        guard let windows else { return false }
+        switch command {
+        case .open(let kind):
+            if kind == .home { launch(WindowKind.home) } else { windows.close(.home); launch(kind) }
+        case .goHome:
+            launch(WindowKind.home)
+        case .close(let kind):
+            guard windows.window(kind) != nil else { return false }
+            windows.close(kind)
+        case .minimize(let kind):
+            guard windows.window(kind) != nil else { return false }
+            windows.minimize(kind)
+        case .restore(let kind):
+            guard windows.window(kind) != nil else { return false }
+            launch(kind)
+        case .resize(let kind, let larger):
+            guard let w = windows.window(kind) else { return false }
+            let index = min(max(w.sizeIndex + (larger ? 1 : -1), 0), AppWindow.widths.count - 1)
+            guard index != w.sizeIndex else { return false }
+            w.sizeIndex = index
+            w.pane.widthMeters = AppWindow.widths[index]
+            w.layoutBar()
+            w.placeBar()
+        case .move(let kind):
+            guard let w = windows.window(kind) else { return false }
+            w.minimized = false
+            w.pane.place(ahead: lastHead, distance: 1.4)
+            w.pane.centre.y += WindowManager.lift - w.barGap / 2
+            w.placeBar()
+        case .recentre:
+            windows.rearrange(head: lastHead)
+            recentre()
+        case .openURL(let url):
+            openInBrowser(url)
+        case .search(let query):
+            guard let url = RayaCommand.searchURL(query) else { return false }
+            openInBrowser(url)
+        case .passthrough(let on):
+            settings.passthrough = on ?? !settings.passthrough
+        case .hands(let on):
+            settings.showHandsLive = on ?? !settings.showHandsLive
+        case .surfaces(let on):
+            settings.surfaces = on ?? !settings.surfaces
+        }
+        return true
+    }
+
+    /// The browser opens (or comes back) and loads the address; a moment later when it was just
+    /// made and has no tab yet.
+    private func openInBrowser(_ url: URL) {
+        windows?.close(.home)
+        launch(WindowKind.browser)
+        let address = url.absoluteString
+        if let browser, browser.current != nil { browser.go(address); return }
+        Task { @MainActor [weak self] in
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(300))
+                if let browser = self?.browser, browser.current != nil { browser.go(address); return }
+            }
+            log("[Raya] The browser had no tab to load the page in")
+        }
+    }
 
     func closeApp() {
         if let last = windows?.visible.last { windows?.close(last.kind) }
@@ -1215,6 +1286,16 @@ final class Renderer {
                 overlay.addSquare(at - forward * 0.01, size: 0.012, eye: origin, color: HandOverlay.pinchColor)
             }
         }
+        // Raya: quiet while locked; her status line under the view.
+        if let raya {
+            raya.setSuspended("lock", lockedNow)
+            raya.tick(time: t2)
+            if raya.statusVisible(time: t2), !(browser?.isImmersive ?? false) {
+                raya.placeStatus(head: headInWorld)
+                raya.renderStatus()
+                if let t = raya.panel.texture { toolbarQuads.append((t, 29)) }
+            }
+        }
         // Places: the panel, and the scan it asks for.
         if let places, windows?.window(.places)?.minimized == false, !lockedNow {
             let origin = pointerOrigin
@@ -1382,6 +1463,7 @@ final class Renderer {
             vertices += games?.controlsPanel.pane.quad ?? BrowserWindow().quad  // 26
             vertices += games?.summaryPanel.pane.quad ?? BrowserWindow().quad   // 27
             vertices += toolbar?.tray.pane.quad ?? BrowserWindow().quad         // 28
+            vertices += raya?.panel.pane.quad ?? BrowserWindow().quad           // 29
             while quadBuffers.count < 3 { quadBuffers.append(device.makeBuffer(length: 65536, options: .storageModeShared)!) }
             quadBufferIndex = (quadBufferIndex + 1) % quadBuffers.count
             let buffer = quadBuffers[quadBufferIndex]

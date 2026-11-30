@@ -31,9 +31,9 @@
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Afterglow shows and controls what Apple Music is playing, so you can run your music from inside the viewer.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Afterglow listens only while you dictate into the browser or say your passcode on the lock screen.</string>
+	<string>Afterglow listens while you dictate into the browser or say your passcode, and, when you turn Raya on, for her name (&quot;Hey Raya&quot;) on this iPhone.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Afterglow turns what you say into text for the browser and your passcode. Recognition happens on this iPhone where it can, and your voice is not kept. A spoken passcode always stays on this iPhone.</string>
+	<string>Afterglow turns what you say into text for the browser, your passcode and Raya&apos;s commands. Listening for Raya&apos;s name happens on this iPhone; only the words of a command may go to Gemini, and your voice is not kept.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

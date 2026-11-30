@@ -73,6 +73,10 @@ final class Settings: ObservableObject {
     let demo: Bool
     /// Phone view: a tap selects where it lands (1) instead of what the centre cursor is on (0).
     let tapAtPoint: Bool
+    /// Raya, the voice assistant: listening for her wake phrase (off until turned on), and her
+    /// language (0 Arabic, 1 German, 2 English; see RayaLanguage).
+    @Published var rayaEnabled: Bool { didSet { save("raya", rayaEnabled ? 1 : 0) } }
+    @Published var rayaLanguage: Int { didSet { save("rayaLanguage", rayaLanguage) } }
 
     private var loading = true
     private var options: [String: String] = [:]
@@ -113,6 +117,8 @@ final class Settings: ObservableObject {
         ultraTestSeconds = Self.read("ultraTest", options: options, default: 0)
         demo = (options["demo"].flatMap(Int.init) ?? 0) != 0
         tapAtPoint = (options["tapAtPoint"].flatMap(Int.init) ?? 0) != 0
+        rayaEnabled = Self.read("raya", options: options, default: 0) != 0
+        rayaLanguage = min(max(Self.read("rayaLanguage", options: options, default: 0), 0), 2)
         loading = false
         let given = options.keys.sorted().map { "\($0) \(options[$0]!)" }.joined(separator: ", ")
         log("[Stereo] Launch options: \(given.isEmpty ? "none" : given)")

@@ -125,55 +125,55 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow hört nur zu, während du in den Browser diktierst oder auf dem Sperrbildschirm deinen Code sprichst."
+            "value": "Afterglow hört zu, während du in den Browser diktierst oder deinen Code sprichst, und, wenn du Raya einschaltest, auf ihren Namen („Hey Raya“) auf diesem iPhone."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow listens only while you dictate into the browser or say your passcode on the lock screen."
+            "value": "Afterglow listens while you dictate into the browser or say your passcode, and, when you turn Raya on, for her name (\"Hey Raya\") on this iPhone."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow solo escucha mientras dictas en el navegador o dices tu código en la pantalla de bloqueo."
+            "value": "Afterglow escucha mientras dictas en el navegador o dices tu código y, si activas a Raya, espera su nombre («Hey Raya») en este iPhone."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow n’écoute que lorsque vous dictez dans le navigateur ou prononcez votre code sur l’écran de verrouillage."
+            "value": "Afterglow écoute lorsque vous dictez dans le navigateur ou prononcez votre code et, si vous activez Raya, attend son nom (« Hey Raya ») sur cet iPhone."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow ascolta solo mentre detti nel browser o pronunci il codice nella schermata di blocco."
+            "value": "Afterglow ascolta mentre detti nel browser o pronunci il codice e, se attivi Raya, attende il suo nome («Hey Raya») su questo iPhone."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow が音声を聞き取るのは、ブラウザへの音声入力中とロック画面でのパスコード発話中のみです。"
+            "value": "Afterglow は、ブラウザへの音声入力中やパスコードの発話中に音声を聞き取ります。Raya をオンにすると、この iPhone 上で彼女の名前（「Hey Raya」）を待ち受けます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow는 브라우저에 받아쓰기를 하거나 잠금 화면에서 암호를 말할 때만 음성을 듣습니다."
+            "value": "Afterglow는 브라우저에 받아쓰기를 하거나 암호를 말할 때 음성을 듣고, Raya를 켜면 이 iPhone에서 그녀의 이름(\"Hey Raya\")을 기다립니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Afterglow só escuta enquanto você dita no navegador ou fala seu código na tela de bloqueio."
+            "value": "O Afterglow escuta enquanto você dita no navegador ou fala seu código e, se você ativar a Raya, aguarda o nome dela (\"Hey Raya\") neste iPhone."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow 仅在你向浏览器听写或在锁定屏幕上说出密码时才会聆听。"
+            "value": "Afterglow 会在你向浏览器听写或说出密码时聆听；开启 Raya 后，还会在这台 iPhone 上等待她的名字（“Hey Raya”）。"
           }
         }
       }
@@ -243,55 +243,55 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow wandelt deine Sprache in Text für den Browser und deinen Code um. Die Erkennung erfolgt möglichst auf diesem iPhone, und deine Stimme wird nicht gespeichert. Ein gesprochener Code bleibt immer auf diesem iPhone."
+            "value": "Afterglow wandelt deine Sprache in Text für den Browser, deinen Code und Rayas Befehle. Das Warten auf Rayas Namen geschieht auf diesem iPhone; nur die Worte eines Befehls können an Gemini gehen, und deine Stimme wird nicht gespeichert."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow turns what you say into text for the browser and your passcode. Recognition happens on this iPhone where it can, and your voice is not kept. A spoken passcode always stays on this iPhone."
+            "value": "Afterglow turns what you say into text for the browser, your passcode and Raya's commands. Listening for Raya's name happens on this iPhone; only the words of a command may go to Gemini, and your voice is not kept."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow convierte lo que dices en texto para el navegador y tu código. El reconocimiento se hace en este iPhone siempre que es posible y tu voz no se guarda. Un código dicho en voz alta siempre se queda en este iPhone."
+            "value": "Afterglow convierte lo que dices en texto para el navegador, tu código y las órdenes de Raya. La escucha del nombre de Raya ocurre en este iPhone; solo las palabras de una orden pueden ir a Gemini, y tu voz no se guarda."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow transforme vos paroles en texte pour le navigateur et votre code. La reconnaissance s’effectue sur cet iPhone si possible, et votre voix n’est pas conservée. Un code prononcé reste toujours sur cet iPhone."
+            "value": "Afterglow transforme vos paroles en texte pour le navigateur, votre code et les commandes de Raya. L’écoute du nom de Raya se fait sur cet iPhone ; seuls les mots d’une commande peuvent aller à Gemini, et votre voix n’est pas conservée."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow trasforma in testo ciò che dici per il browser e il codice. Il riconoscimento avviene su questo iPhone quando possibile e la tua voce non viene conservata. Un codice pronunciato resta sempre su questo iPhone."
+            "value": "Afterglow trasforma ciò che dici in testo per il browser, il codice e i comandi di Raya. L’ascolto del nome di Raya avviene su questo iPhone; solo le parole di un comando possono andare a Gemini e la tua voce non viene conservata."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow は話した内容をブラウザやパスコード用のテキストに変換します。音声認識は可能な限りこの iPhone 上で行われ、音声は保存されません。発話したパスコードは常にこの iPhone から外に出ません。"
+            "value": "Afterglow は、話した内容をブラウザ、パスコード、Raya のコマンド用のテキストに変換します。Raya の名前の聞き取りはこの iPhone 上で行われ、Gemini に送られるのはコマンドの言葉だけです。音声は保存されません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow는 사용자가 말한 내용을 브라우저 및 암호 입력용 텍스트로 변환합니다. 음성 인식은 가능한 경우 이 iPhone에서 처리되며 음성은 저장되지 않습니다. 말로 입력한 암호는 항상 이 iPhone에만 유지됩니다."
+            "value": "Afterglow는 사용자가 말한 내용을 브라우저, 암호, Raya 명령용 텍스트로 바꿉니다. Raya의 이름은 이 iPhone에서 인식하며, 명령의 단어만 Gemini로 보낼 수 있고 음성은 저장되지 않습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Afterglow transforma o que você fala em texto para o navegador e para seu código. O reconhecimento ocorre neste iPhone sempre que possível, e sua voz não é guardada. Um código falado nunca sai deste iPhone."
+            "value": "O Afterglow transforma o que você diz em texto para o navegador, seu código e os comandos da Raya. A escuta do nome da Raya acontece neste iPhone; só as palavras de um comando podem ir para o Gemini, e sua voz não é guardada."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afterglow 将你说的话转换为文字，用于浏览器和密码输入。语音识别会尽可能在这台 iPhone 上进行，且不会保留你的语音。说出的密码始终只保留在这台 iPhone 上。"
+            "value": "Afterglow 会把你说的话转换为文本，用于浏览器、密码和 Raya 的指令。对 Raya 名字的聆听在这台 iPhone 上进行；只有指令的文字可能发送给 Gemini，你的声音不会被保留。"
           }
         }
       }

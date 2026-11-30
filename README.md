@@ -6,6 +6,24 @@
 > **نسخة معدّلة.** هذا فرع معدّل من مشروع Afterglow الأصلي، يضيف بناءً غير موقّع للتثبيت بحساب Apple مجاني،
 > والمساعدة الصوتية «رايا».
 
+## Raya, the voice assistant (this fork) · رايا، المساعدة الصوتية
+
+**English.** Turn Raya on from the gear at the top right of the phone screen ("Raya voice assistant"),
+pick her language (Arabic, German or English) and paste a free Google AI Studio key under
+"Gemini API key…". Then say **"Hey Raya"** (or **«يا رايا»**) and a command, for example "open the
+browser", "close the music", "make the browser bigger", "search for …", "show my hands". Simple
+commands are understood on the iPhone without a key; anything else goes to Gemini as **text only**
+(never audio or camera images) with function calling, and only whitelisted, validated actions run.
+Listening for her name happens on the iPhone; when the chosen language has no on-device model, the
+wake phrase is "Hey Raya" in English. The key is kept only in the iOS Keychain. Code: `app/Afterglow/Voice/`.
+
+**العربية.** شغّل رايا من زر الترس أعلى يمين شاشة الهاتف («Raya voice assistant»)، واختر لغتها
+(العربية أو الألمانية أو الإنجليزية)، وألصق مفتاح Google AI Studio المجاني في «Gemini API key…».
+ثم قل **«يا رايا»** متبوعاً بأمر، مثل: «افتح المتصفح»، «أغلق الموسيقى»، «كبّر المتصفح»، «ابحث عن …»،
+«أظهر اليدين». الأوامر البسيطة تُفهم على الهاتف دون مفتاح، وغيرها يُرسل إلى Gemini **نصاً فقط**
+(لا صوت ولا صور)، ولا يُنفَّذ إلا ما هو في القائمة المسموح بها بعد التحقق منه. يبقى المفتاح في سلسلة
+مفاتيح iOS فقط.
+
 <p align="center">
   <img src="docs/images/banner.svg" alt="Afterglow: a neon sun over a grid" width="100%">
 </p>

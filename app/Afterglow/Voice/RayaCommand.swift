@@ -1,0 +1,130 @@
+import Foundation
+
+/// Raya's languages: what she listens for and speaks. Separate from the interface's language.
+enum RayaLanguage: Int, CaseIterable, Sendable {
+    case arabic = 0, german = 1, english = 2
+
+    var localeID: String {
+        switch self {
+        case .arabic: "ar-SA"
+        case .german: "de-DE"
+        case .english: "en-US"
+        }
+    }
+
+    var code: String {
+        switch self {
+        case .arabic: "ar"
+        case .german: "de"
+        case .english: "en"
+        }
+    }
+
+    /// The language's own name, for menus.
+    var name: String {
+        switch self {
+        case .arabic: "العربية"
+        case .german: "Deutsch"
+        case .english: "English"
+        }
+    }
+
+    var englishName: String {
+        switch self {
+        case .arabic: "Arabic"
+        case .german: "German"
+        case .english: "English"
+        }
+    }
+}
+
+/// Everything Raya can do: a whitelist. Text from speech or from Gemini only ever becomes one of
+/// these after validation; anything else is ignored.
+enum RayaCommand: Equatable, Sendable {
+    case open(WindowKind)
+    case close(WindowKind)
+    case minimize(WindowKind)
+    case restore(WindowKind)
+    case resize(WindowKind, larger: Bool)
+    case move(WindowKind)
+    case recentre
+    case goHome
+    case openURL(URL)
+    case search(String)
+    /// nil toggles; true or false sets.
+    case passthrough(Bool?)
+    case hands(Bool?)
+    case surfaces(Bool?)
+
+    /// The window kinds a command may name. The game controls belong to a running game.
+    static let kinds: [WindowKind] = [.browser, .media, .files, .games, .places, .settings, .music, .home]
+    static let maxQueryLength = 200
+    static let maxURLLength = 2048
+
+    /// A kind from its raw name, only from the whitelist.
+    static func kind(_ value: Any?) -> WindowKind? {
+        guard let name = (value as? String)?.trimmingCharacters(in: .whitespaces).lowercased(),
+              let kind = WindowKind(rawValue: name), kinds.contains(kind) else { return nil }
+        return kind
+    }
+
+    /// Only https addresses with a host, no user name or password in them, of a sane length.
+    static func safeURL(_ value: Any?) -> URL? {
+        guard var text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+              text.count <= maxURLLength, !text.contains(" ") else { return nil }
+        if !text.contains("://") { text = "https://" + text }
+        guard let components = URLComponents(string: text), components.scheme?.lowercased() == "https",
+              let host = components.host, host.contains("."), !host.hasPrefix("."), !host.hasSuffix("."),
+              components.user == nil, components.password == nil, let url = components.url else { return nil }
+        return url
+    }
+
+    static func safeQuery(_ value: Any?) -> String? {
+        guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+              text.count <= maxQueryLength, !text.contains(where: { $0.isNewline }) else { return nil }
+        return text
+    }
+
+    static func optionalBool(_ value: Any?) -> Bool?? {
+        if value == nil || value is NSNull { return .some(nil) }
+        if let b = value as? Bool { return .some(b) }
+        return nil   // present but not a boolean: invalid
+    }
+
+    /// A function call from Gemini, validated. nil for an unknown name or a bad argument.
+    static func from(name: String, args: [String: Any]) -> RayaCommand? {
+        switch name {
+        case "open_window": return kind(args["kind"]).map { .open($0) }
+        case "close_window": return kind(args["kind"]).map { .close($0) }
+        case "minimize_window": return kind(args["kind"]).map { .minimize($0) }
+        case "restore_window": return kind(args["kind"]).map { .restore($0) }
+        case "resize_window":
+            guard let k = kind(args["kind"]), let d = args["direction"] as? String else { return nil }
+            switch d.lowercased() {
+            case "larger": return .resize(k, larger: true)
+            case "smaller": return .resize(k, larger: false)
+            default: return nil
+            }
+        case "move_window": return kind(args["kind"]).map { .move($0) }
+        case "recentre": return .recentre
+        case "go_home": return .goHome
+        case "open_url": return safeURL(args["url"]).map { .openURL($0) }
+        case "search_web": return safeQuery(args["query"]).map { .search($0) }
+        case "toggle_passthrough": return optionalBool(args["on"]).map { .passthrough($0) }
+        case "toggle_hands": return optionalBool(args["on"]).map { .hands($0) }
+        case "toggle_surfaces": return optionalBool(args["on"]).map { .surfaces($0) }
+        default: return nil
+        }
+    }
+
+    /// The search address, as the browser's own address bar makes one.
+    static func searchURL(_ query: String) -> URL? {
+        // Escaped by hand: URLComponents leaves "&" and "+" in a query value as they are.
+        // ASCII only: a non-ASCII letter left unescaped is not a valid percent-encoded query.
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+        guard let escaped = query.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        var c = URLComponents(string: "https://duckduckgo.com/")
+        c?.percentEncodedQuery = "q=" + escaped
+        return c?.url
+    }
+}

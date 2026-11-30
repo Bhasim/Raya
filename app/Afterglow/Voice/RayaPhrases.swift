@@ -1,0 +1,154 @@
+import Foundation
+
+/// What Raya says, in her own language (Arabic, German or English), which is chosen in the menu
+/// and need not be the interface's. Short, so the answer is quick to hear.
+enum RayaPhrases {
+    static func kindName(_ kind: WindowKind, _ l: RayaLanguage) -> String {
+        switch (kind, l) {
+        case (.browser, .arabic): "المتصفح"
+        case (.media, .arabic): "الوسائط"
+        case (.files, .arabic): "الملفات"
+        case (.games, .arabic): "الألعاب"
+        case (.places, .arabic): "الأماكن"
+        case (.settings, .arabic): "الإعدادات"
+        case (.music, .arabic): "الموسيقى"
+        case (.home, .arabic), (.gameControls, .arabic): "القائمة الرئيسية"
+        case (.browser, .german): "den Browser"
+        case (.media, .german): "die Medien"
+        case (.files, .german): "die Dateien"
+        case (.games, .german): "die Spiele"
+        case (.places, .german): "die Orte"
+        case (.settings, .german): "die Einstellungen"
+        case (.music, .german): "die Musik"
+        case (.home, .german), (.gameControls, .german): "das Menü"
+        case (.browser, .english): "the browser"
+        case (.media, .english): "media"
+        case (.files, .english): "files"
+        case (.games, .english): "games"
+        case (.places, .english): "places"
+        case (.settings, .english): "settings"
+        case (.music, .english): "music"
+        case (.home, .english), (.gameControls, .english): "the menu"
+        }
+    }
+
+    /// The confirmation for a command that was carried out.
+    static func done(_ c: RayaCommand, _ l: RayaLanguage) -> String {
+        switch l {
+        case .arabic:
+            switch c {
+            case .open(let k): return "فتحت " + kindName(k, l)
+            case .close(let k): return "أغلقت " + kindName(k, l)
+            case .minimize(let k): return "صغّرت " + kindName(k, l)
+            case .restore(let k): return "أرجعت " + kindName(k, l)
+            case .resize(let k, let larger): return (larger ? "كبّرت " : "صغّرت ") + kindName(k, l)
+            case .move(let k): return "أحضرت " + kindName(k, l) + " أمامك"
+            case .recentre: return "رتّبت النوافذ أمامك"
+            case .goHome: return "هذه القائمة الرئيسية"
+            case .openURL(let u): return "أفتح " + (u.host ?? "الصفحة")
+            case .search(let q): return "أبحث عن " + q
+            case .passthrough(let on): return on == false ? "أطفأت عرض الغرفة" : "بدّلت عرض الغرفة"
+            case .hands(let on): return on == false ? "أخفيت اليدين" : "بدّلت عرض اليدين"
+            case .surfaces(let on): return on == false ? "أخفيت الأسطح" : "بدّلت عرض الأسطح"
+            }
+        case .german:
+            switch c {
+            case .open(let k): return "Ich öffne " + kindName(k, l)
+            case .close(let k): return "Ich schließe " + kindName(k, l)
+            case .minimize(let k): return "Ich minimiere " + kindName(k, l)
+            case .restore(let k): return "Ich hole " + kindName(k, l) + " zurück"
+            case .resize(let k, let larger): return "Ich mache " + kindName(k, l) + (larger ? " größer" : " kleiner")
+            case .move(let k): return "Ich hole " + kindName(k, l) + " nach vorn"
+            case .recentre: return "Fenster neu ausgerichtet"
+            case .goHome: return "Hier ist das Menü"
+            case .openURL(let u): return "Ich öffne " + (u.host ?? "die Seite")
+            case .search(let q): return "Ich suche nach " + q
+            case .passthrough: return "Raumansicht umgeschaltet"
+            case .hands: return "Hände umgeschaltet"
+            case .surfaces: return "Oberflächen umgeschaltet"
+            }
+        case .english:
+            switch c {
+            case .open(let k): return "Opening " + kindName(k, l)
+            case .close(let k): return "Closed " + kindName(k, l)
+            case .minimize(let k): return "Minimized " + kindName(k, l)
+            case .restore(let k): return "Restored " + kindName(k, l)
+            case .resize(let k, let larger): return "Made " + kindName(k, l) + (larger ? " larger" : " smaller")
+            case .move(let k): return "Brought " + kindName(k, l) + " in front of you"
+            case .recentre: return "Windows re-centred"
+            case .goHome: return "Here is the menu"
+            case .openURL(let u): return "Opening " + (u.host ?? "the page")
+            case .search(let q): return "Searching for " + q
+            case .passthrough: return "Switched the room view"
+            case .hands: return "Switched the hands"
+            case .surfaces: return "Switched the surfaces"
+            }
+        }
+    }
+
+    enum Situation {
+        case yes, notFound, noKey, badKey, rateLimited, timeout, offline, failed, didNotUnderstand, heardNothing,
+             noPermission, noOnDevice, wakeInEnglish
+    }
+
+    static func say(_ s: Situation, _ l: RayaLanguage) -> String {
+        switch (s, l) {
+        case (.yes, .arabic): "نعم؟"
+        case (.yes, .german): "Ja?"
+        case (.yes, .english): "Yes?"
+        case (.notFound, .arabic): "هذه النافذة غير مفتوحة"
+        case (.notFound, .german): "Dieses Fenster ist nicht offen"
+        case (.notFound, .english): "That window isn't open"
+        case (.noKey, .arabic): "أحتاج مفتاح Gemini لهذا الطلب. أخرج الهاتف من النظارة، واضغط الترس أعلى الشاشة، ثم اختر مفتاح Gemini"
+        case (.noKey, .german): "Dafür brauche ich einen Gemini-Schlüssel. Tippe oben rechts auf das Zahnrad und wähle Gemini-Schlüssel"
+        case (.noKey, .english): "I need a Gemini key for that. Tap the gear at the top right and choose Gemini API key"
+        case (.badKey, .arabic): "مفتاح Gemini غير صحيح. أدخله من جديد من زر الترس"
+        case (.badKey, .german): "Der Gemini-Schlüssel stimmt nicht. Gib ihn über das Zahnrad neu ein"
+        case (.badKey, .english): "The Gemini key isn't valid. Enter it again from the gear menu"
+        case (.rateLimited, .arabic): "وصلت إلى حد الطلبات المجانية. حاول بعد قليل"
+        case (.rateLimited, .german): "Das kostenlose Limit ist erreicht. Versuch es gleich noch einmal"
+        case (.rateLimited, .english): "The free request limit is reached. Try again in a moment"
+        case (.timeout, .arabic): "تأخر الرد. حاول مرة أخرى"
+        case (.timeout, .german): "Die Antwort dauert zu lange. Versuch es noch einmal"
+        case (.timeout, .english): "That took too long. Please try again"
+        case (.offline, .arabic): "لا يوجد اتصال بالإنترنت"
+        case (.offline, .german): "Keine Internetverbindung"
+        case (.offline, .english): "There's no internet connection"
+        case (.failed, .arabic): "حدث خطأ. حاول مرة أخرى"
+        case (.failed, .german): "Etwas ist schiefgegangen. Versuch es noch einmal"
+        case (.failed, .english): "Something went wrong. Please try again"
+        case (.didNotUnderstand, .arabic): "لم أفهم الطلب"
+        case (.didNotUnderstand, .german): "Das habe ich nicht verstanden"
+        case (.didNotUnderstand, .english): "I didn't understand that"
+        case (.heardNothing, .arabic): "لم أسمع شيئاً"
+        case (.heardNothing, .german): "Ich habe nichts gehört"
+        case (.heardNothing, .english): "I didn't hear anything"
+        case (.noPermission, .arabic): "رايا تحتاج إذن الميكروفون والتعرف على الكلام من إعدادات الآيفون"
+        case (.noPermission, .german): "Raya braucht Mikrofon und Spracherkennung in den iPhone-Einstellungen"
+        case (.noPermission, .english): "Raya needs microphone and speech recognition access in iPhone Settings"
+        case (.noOnDevice, .arabic): "التعرف على الكلام دون إنترنت غير متاح. فعّل الإملاء في إعدادات الآيفون"
+        case (.noOnDevice, .german): "Spracherkennung auf dem Gerät fehlt. Aktiviere Diktat in den iPhone-Einstellungen"
+        case (.noOnDevice, .english): "On-device speech isn't available. Turn on Dictation in iPhone Settings"
+        case (.wakeInEnglish, .arabic): "قل Hey Raya بالإنجليزية لتنبيهي"
+        case (.wakeInEnglish, .german): "Sag Hey Raya auf Englisch, um mich zu rufen"
+        case (.wakeInEnglish, .english): "Say Hey Raya to call me"
+        }
+    }
+
+    /// The status line's word for listening.
+    static func listening(_ l: RayaLanguage) -> String {
+        switch l {
+        case .arabic: "رايا تستمع…"
+        case .german: "Raya hört zu…"
+        case .english: "Raya is listening…"
+        }
+    }
+
+    static func thinking(_ l: RayaLanguage) -> String {
+        switch l {
+        case .arabic: "رايا تفكر…"
+        case .german: "Raya denkt nach…"
+        case .english: "Raya is thinking…"
+        }
+    }
+}
