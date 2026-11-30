@@ -10,13 +10,18 @@ enum RayaMatcher {
     static func normalize(_ text: String) -> String {
         var s = text.lowercased()
         s = s.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        // Harakat, shadda, sukun, the dagger alif and tatweel go scalar by scalar: Swift counts a
+        // letter and its marks as one Character, so they can't be dropped character by character.
+        var bare = String.UnicodeScalarView()
+        for scalar in s.unicodeScalars where !((0x064B...0x065F).contains(scalar.value) || scalar.value == 0x0640 || scalar.value == 0x0670) {
+            bare.append(scalar)
+        }
+        s = String(bare)
         let map: [Character: Character] = ["أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه", "ى": "ي", "ؤ": "و", "ئ": "ي"]
         var out = ""
         for ch in s {
             if let m = map[ch] { out.append(m); continue }
             if ch == "ß" { out += "ss"; continue }
-            // Harakat, shadda, sukun, tatweel.
-            if let scalar = ch.unicodeScalars.first, (0x064B...0x065F).contains(scalar.value) || scalar.value == 0x0640 || scalar.value == 0x0670 { continue }
             if ch.isLetter || ch.isNumber || ch == "." || ch == "/" || ch == ":" || ch == "-" { out.append(ch) } else { out.append(" ") }
         }
         // A full stop or colon is kept only inside a word (an address), not at its ends.
