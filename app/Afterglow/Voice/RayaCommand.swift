@@ -38,6 +38,47 @@ enum RayaLanguage: Int, CaseIterable, Sendable {
     }
 }
 
+/// The websites with their own tiles in Home, opened as tabs in the browser.
+enum RayaSite: String, CaseIterable, Sendable {
+    case whatsapp, instagram, youtube, tiktok, facebook
+
+    var url: URL {
+        switch self {
+        case .whatsapp: URL(string: "https://web.whatsapp.com/")!
+        case .instagram: URL(string: "https://www.instagram.com/")!
+        case .youtube: URL(string: "https://m.youtube.com/")!
+        case .tiktok: URL(string: "https://www.tiktok.com/")!
+        case .facebook: URL(string: "https://www.facebook.com/")!
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .whatsapp: "WhatsApp"
+        case .instagram: "Instagram"
+        case .youtube: "YouTube"
+        case .tiktok: "TikTok"
+        case .facebook: "Facebook"
+        }
+    }
+
+    /// An SF Symbol for the tile: no company logos are drawn or shipped.
+    var symbol: String {
+        switch self {
+        case .whatsapp: "message.fill"
+        case .instagram: "camera.fill"
+        case .youtube: "play.rectangle.fill"
+        case .tiktok: "music.note"
+        case .facebook: "person.2.fill"
+        }
+    }
+
+    /// WhatsApp Web turns phones away, so its tab asks as Safari on a Mac.
+    var wantsDesktop: Bool { self == .whatsapp }
+
+    var host: String { url.host ?? "" }
+}
+
 /// Everything Raya can do: a whitelist. Text from speech or from Gemini only ever becomes one of
 /// these after validation; anything else is ignored.
 enum RayaCommand: Equatable, Sendable {
@@ -55,6 +96,11 @@ enum RayaCommand: Equatable, Sendable {
     case passthrough(Bool?)
     case hands(Bool?)
     case surfaces(Bool?)
+    case openSite(RayaSite)
+    /// Answered by Raya herself: the time and date on the phone, the weather from Open-Meteo.
+    case time
+    case date
+    case weather(String?)
 
     /// The window kinds a command may name. The game controls belong to a running game.
     static let kinds: [WindowKind] = [.browser, .media, .files, .games, .places, .settings, .music, .home]
@@ -82,6 +128,13 @@ enum RayaCommand: Equatable, Sendable {
     static func safeQuery(_ value: Any?) -> String? {
         guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
               text.count <= maxQueryLength, !text.contains(where: { $0.isNewline }) else { return nil }
+        return text
+    }
+
+    /// A place name: letters, spaces, dots, commas and dashes, at most 60 characters.
+    static func safeCity(_ value: Any?) -> String? {
+        guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), text.count >= 2, text.count <= 60,
+              text.allSatisfy({ $0.isLetter || $0 == " " || $0 == "-" || $0 == "." || $0 == "," || $0 == "'" }) else { return nil }
         return text
     }
 
@@ -113,6 +166,15 @@ enum RayaCommand: Equatable, Sendable {
         case "toggle_passthrough": return optionalBool(args["on"]).map { .passthrough($0) }
         case "toggle_hands": return optionalBool(args["on"]).map { .hands($0) }
         case "toggle_surfaces": return optionalBool(args["on"]).map { .surfaces($0) }
+        case "open_site":
+            guard let name = (args["site"] as? String)?.lowercased(), let site = RayaSite(rawValue: name) else { return nil }
+            return .openSite(site)
+        case "tell_time": return .time
+        case "tell_date": return .date
+        case "get_weather":
+            if args["city"] == nil || args["city"] is NSNull { return .weather(nil) }
+            guard let city = safeCity(args["city"]) else { return nil }
+            return .weather(city)
         default: return nil
         }
     }

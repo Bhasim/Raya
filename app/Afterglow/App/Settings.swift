@@ -72,7 +72,10 @@ final class Settings: ObservableObject {
     /// The phase-two grab demo (cubes to pinch), off unless asked for.
     let demo: Bool
     /// Phone view: a tap selects where it lands (1) instead of what the centre cursor is on (0).
-    let tapAtPoint: Bool
+    /// On by default in this fork: in the phone view a finger presses the button it touches.
+    @Published var tapAtPoint: Bool { didSet { save("tapAtPoint", tapAtPoint ? 1 : 0) } }
+    /// The chip with heat, battery and time (this fork).
+    @Published var statusChip: Bool { didSet { save("statusChip", statusChip ? 1 : 0) } }
     /// Raya, the voice assistant: listening for her wake phrase (off until turned on), and her
     /// language (0 Arabic, 1 German, 2 English; see RayaLanguage).
     @Published var rayaEnabled: Bool { didSet { save("raya", rayaEnabled ? 1 : 0) } }
@@ -116,7 +119,8 @@ final class Settings: ObservableObject {
         phoneView = Self.read("view", options: options, default: 0) != 0
         ultraTestSeconds = Self.read("ultraTest", options: options, default: 0)
         demo = (options["demo"].flatMap(Int.init) ?? 0) != 0
-        tapAtPoint = (options["tapAtPoint"].flatMap(Int.init) ?? 0) != 0
+        tapAtPoint = Self.read("tapAtPoint", options: options, default: 1) != 0
+        statusChip = Self.read("statusChip", options: options, default: 1) != 0
         rayaEnabled = Self.read("raya", options: options, default: 0) != 0
         rayaLanguage = min(max(Self.read("rayaLanguage", options: options, default: 0), 0), 2)
         loading = false

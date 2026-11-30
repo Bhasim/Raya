@@ -200,6 +200,9 @@ final class WindowManager {
         log("[Windows] Closed \(kind.rawValue)")
     }
 
+    /// Ends a title-bar drag: a two-hand zoom or a corner resize takes the window instead.
+    func cancelDrag() { dragging = nil }
+
     func minimize(_ kind: WindowKind) {
         window(kind)?.minimized = true
     }
@@ -266,12 +269,14 @@ final class WindowManager {
     }
 }
 
-/// The Home menu: the apps as tiles, the open windows, and a lock button.
+/// The Home menu: the apps as tiles, the open windows, a lock button, and (this fork) a row of
+/// websites that open as browser tabs.
 @MainActor
 final class HomeMenu {
     let panel: ScenePanel
     var onLaunch: ((WindowKind) -> Void)?
     var onLock: (() -> Void)?
+    var onSite: ((RayaSite) -> Void)?
     private var openKinds: [WindowKind] = []
 
     init(device: MTLDevice) {
@@ -284,17 +289,25 @@ final class HomeMenu {
         var b: [ScenePanel.Button] = []
         let apps: [(WindowKind, String)] = [(.browser, "safari.fill"), (.media, "photo.on.rectangle.angled"), (.files, "folder.fill"), (.games, "gamecontroller.fill"),
                                             (.places, "mountain.2.fill"), (.music, "music.note"), (.settings, "gearshape.fill")]
-        for (i, (app, icon)) in apps.enumerated() {
-            let col = i % 4, row = i / 4
-            b.append(.init(id: "app:\(app.rawValue)", rect: CGRect(x: 0.03 + CGFloat(col) * 0.2375, y: 0.06 + CGFloat(row) * 0.47, width: 0.2275, height: 0.44),
-                           label: app.title, wide: true, icon: icon, style: .tile, accent: open.contains(app)))
+        // Five across, three rows: the apps, then Lock, then the sites.
+        let width: CGFloat = 0.188, step: CGFloat = 0.1925, x0: CGFloat = 0.02
+        let height: CGFloat = 0.30, rowStep: CGFloat = 0.32, y0: CGFloat = 0.035
+        func rect(_ i: Int) -> CGRect {
+            CGRect(x: x0 + CGFloat(i % 5) * step, y: y0 + CGFloat(i / 5) * rowStep, width: width, height: height)
         }
-        b.append(.init(id: "lock", rect: CGRect(x: 0.03 + 3 * 0.2375, y: 0.53, width: 0.2275, height: 0.44), label: String(localized: "Lock"), wide: true, icon: "lock.fill", style: .tile))
+        for (i, (app, icon)) in apps.enumerated() {
+            b.append(.init(id: "app:\(app.rawValue)", rect: rect(i), label: app.title, wide: true, icon: icon, style: .tile, accent: open.contains(app)))
+        }
+        b.append(.init(id: "lock", rect: rect(apps.count), label: String(localized: "Lock"), wide: true, icon: "lock.fill", style: .tile))
+        for (j, site) in RayaSite.allCases.enumerated() {
+            b.append(.init(id: "site:\(site.rawValue)", rect: rect(10 + j), label: site.name, wide: true, icon: site.symbol, style: .tile))
+        }
         panel.set(buttons: b, version: "home|\(open.map(\.rawValue).joined())")
     }
 
     func press(_ id: String) -> Bool {
         if id.hasPrefix("app:"), let kind = WindowKind(rawValue: String(id.dropFirst(4))) { onLaunch?(kind); return true }
+        if id.hasPrefix("site:"), let site = RayaSite(rawValue: String(id.dropFirst(5))) { onSite?(site); return true }
         if id == "lock" { onLock?(); return true }
         return id == "close"
     }

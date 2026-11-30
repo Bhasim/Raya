@@ -23,13 +23,13 @@ struct GridView: View {
         ZStack(alignment: .topLeading) {
             PanelStyle.glass()
             if !title.isEmpty {
-                Text(title).font(.system(size: 54, weight: .semibold, design: .rounded)).foregroundStyle(PanelStyle.text).lineLimit(1)
+                Text(title).font(.system(size: 54, weight: .semibold, design: PanelStyle.font)).foregroundStyle(PanelStyle.text).legible().lineLimit(1)
                     .padding(.horizontal, 44).padding(.top, 120)
             }
             // The tabs, the folder and back buttons, and the scroll arrows: everything that is not a cell.
             ButtonsView(size: size, buttons: buttons.filter { !$0.id.hasPrefix("item:") && !$0.id.hasPrefix("album:") }, hovered: hovered, title: nil, titleHighlight: false, transparent: true)
             if let emptyText, cells.isEmpty {
-                Text(emptyText).font(.system(size: 54, weight: .medium, design: .rounded)).foregroundStyle(PanelStyle.dim)
+                Text(emptyText).font(.system(size: 54, weight: .medium, design: PanelStyle.font)).foregroundStyle(PanelStyle.dim).legible()
                     .frame(width: size.width, height: size.height * 0.6).position(x: size.width / 2, y: size.height * 0.55)
             }
             ForEach(Array(cells.enumerated()), id: \.element.id) { index, cell in
@@ -44,10 +44,10 @@ struct GridView: View {
                                 .frame(width: cellW, height: imageH).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                                 .opacity(hovered == cell.id ? 0.8 : 1)
                         } else if albums {
-                            Image(systemName: "rectangle.stack.fill").font(.system(size: 90)).foregroundStyle(PanelStyle.dim).frame(width: cellW, height: imageH)
+                            Image(systemName: "rectangle.stack.fill").font(.system(size: 90)).foregroundStyle(PanelStyle.dim).legible().frame(width: cellW, height: imageH)
                         }
                         if !albums && !cell.label.isEmpty {
-                            Text(cell.label).font(.system(size: 34, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+                            Text(cell.label).font(.system(size: 34, weight: .semibold, design: PanelStyle.font)).foregroundStyle(.white).legible()
                                 .padding(.horizontal, 14).padding(.vertical, 6)
                                 .background(Capsule().fill(Color.black.opacity(0.55)))
                                 .padding(12)
@@ -56,7 +56,7 @@ struct GridView: View {
                     }
                     .frame(width: cellW, height: imageH)
                     if albums {
-                        Text(cell.label).font(.system(size: 42, weight: .medium, design: .rounded)).foregroundStyle(hovered == cell.id ? PanelStyle.pink : PanelStyle.text)
+                        Text(cell.label).font(.system(size: 42, weight: .medium, design: PanelStyle.font)).foregroundStyle(hovered == cell.id ? PanelStyle.pink : PanelStyle.text).legible()
                             .lineLimit(2).minimumScaleFactor(0.6).multilineTextAlignment(.center).frame(width: cellW, height: 96)
                     }
                 }
@@ -721,8 +721,8 @@ struct FilmstripView: View {
             PanelStyle.glass()
             if loading {
                 HStack(spacing: 20) {
-                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 48, weight: .medium)).foregroundStyle(PanelStyle.accent)
-                    Text(loadingText).font(.system(size: 54, weight: .medium, design: .rounded)).foregroundStyle(PanelStyle.text)
+                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 48, weight: .medium)).foregroundStyle(PanelStyle.accent).legible()
+                    Text(loadingText).font(.system(size: 54, weight: .medium, design: PanelStyle.font)).foregroundStyle(PanelStyle.text).legible()
                 }
                 .padding(.horizontal, 36).padding(.vertical, 16)
                 .background(Capsule().fill(Color.black.opacity(0.7)))
@@ -749,7 +749,7 @@ struct FilmstripView: View {
                 Circle().fill(Color.white).frame(width: hot ? 54 : 44, height: hot ? 54 : 44).shadow(color: .black.opacity(0.4), radius: 8)
                     .position(x: r.minX + r.width * scrub, y: trackY)
                 if let timeText {
-                    Text(timeText).font(.system(size: 40, weight: .medium, design: .rounded).monospacedDigit()).foregroundStyle(PanelStyle.dim)
+                    Text(timeText).font(.system(size: 40, weight: .medium, design: PanelStyle.font).monospacedDigit()).foregroundStyle(PanelStyle.dim).legible()
                         .position(x: r.midX, y: r.minY + r.height * 0.8)
                 }
             }

@@ -11,6 +11,9 @@ struct ContentView: View {
     @State private var editingModel = false
     @State private var keyText = ""
     @State private var modelText = ""
+    @State private var editingCity = false
+    @State private var cityText = ""
+    @AppStorage("raya.diagnostic") private var rayaDiagnostic = false
 
     var body: some View {
         // An overlay, so its size never changes the Metal view's: as a sibling in a stack the old
@@ -33,6 +36,17 @@ struct ContentView: View {
             } message: {
                 Text("Raya sends only the words you say to Gemini. The key stays in this iPhone's Keychain.")
             }
+            .alert("Raya's weather city", isPresented: $editingCity) {
+                TextField("Berlin" as String, text: $cityText)
+                Button("Save") {
+                    let trimmed = cityText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let city = RayaCommand.safeCity(trimmed) { UserDefaults.standard.set(city, forKey: "raya.city") }
+                    else if trimmed.isEmpty { UserDefaults.standard.removeObject(forKey: "raya.city") }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Weather data by Open-Meteo.com, place names from GeoNames.")
+            }
             .alert("Gemini model", isPresented: $editingModel) {
                 TextField(GeminiClient.defaultModel, text: $modelText)
                     .textInputAutocapitalization(.never)
@@ -54,12 +68,19 @@ struct ContentView: View {
             Toggle("3DoF", isOn: Binding(get: { settings.degreesOfFreedom == 3 },
                                          set: { settings.degreesOfFreedom = $0 ? 3 : 6 }))
             Toggle("Phone view", isOn: $settings.phoneView)
+            Toggle("Tap where you touch", isOn: $settings.tapAtPoint)
+            Toggle("Heat and battery chip", isOn: $settings.statusChip)
             Section {
                 Toggle("Raya voice assistant", isOn: $settings.rayaEnabled)
                 Picker("Raya's language", selection: $settings.rayaLanguage) {
                     ForEach(RayaLanguage.allCases, id: \.rawValue) { Text(verbatim: $0.name).tag($0.rawValue) }
                 }
                 Button("Gemini API key…") { keyText = ""; editingKey = true }
+                Button("Raya's weather city…") {
+                    cityText = UserDefaults.standard.string(forKey: "raya.city") ?? ""
+                    editingCity = true
+                }
+                Toggle("Raya diagnostic log", isOn: $rayaDiagnostic)
                 Button("Gemini model…") {
                     modelText = UserDefaults.standard.string(forKey: "raya.model") ?? ""
                     editingModel = true
@@ -218,6 +239,9 @@ final class MetalLayerView: UIView, UIKeyInput {
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
         hold.minimumPressDuration = 3.0
         addGestureRecognizer(hold)
+        // The phone view's two-finger pinch resizes the window in the middle (this fork).
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+        addGestureRecognizer(pinch)
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
         pan.maximumNumberOfTouches = 1
         addGestureRecognizer(pan)
@@ -236,6 +260,12 @@ final class MetalLayerView: UIView, UIKeyInput {
     @objc private func doubleTapped(_ gesture: UITapGestureRecognizer) {
         if isFirstResponder { resignFirstResponder() } else { becomeFirstResponder() }
         log("[Phone] Keyboard \(isFirstResponder ? "shown" : "hidden")")
+    }
+
+    @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
+        guard Settings.shared.phoneView else { return }
+        let ended = gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed
+        model?.renderer?.screenPinched(scale: Float(gesture.scale), ended: ended)
     }
 
     @objc private func held(_ gesture: UILongPressGestureRecognizer) {

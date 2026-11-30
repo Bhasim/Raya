@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 import Metal
 import QuartzCore
@@ -49,7 +50,9 @@ final class Raya: NSObject {
     /// A command after "Yes?": how long to wait for it.
     static let commandWindow = 8.0
     /// Listening restarts this often while waiting, so a transcript never grows long.
-    static let segment = 50.0
+    /// Listening restarts after this long without her name, so a transcript never grows long. Longer
+    /// than at first (50 s): each restart is a moment she can't hear.
+    static let segment = 110.0
 
     init(device: MTLDevice, settings: Settings) {
         self.settings = settings
@@ -220,6 +223,8 @@ final class Raya: NSObject {
         let sameLanguage = listeningLocale.hasPrefix(language.code)
         stopListening()
         log("[Raya] Wake phrase heard")
+        // A short tone the moment she hears her name, so the user knows she is listening.
+        AudioServicesPlaySystemSound(1113)
         if !remainder.isEmpty && sameLanguage {
             handle(remainder)
         } else {
@@ -229,13 +234,19 @@ final class Raya: NSObject {
 
     private func backOff(now: Double, why: String) {
         failures += 1
-        let wait = min(30, pow(2, Double(min(failures, 5))) / 2)
+        // At most five seconds deaf: longer waits made her seem to ignore people (2026-11-30).
+        let wait = min(5, pow(2, Double(min(failures, 4))) / 2)
         restartAt = now + wait
         phase = .off
         log("[Raya] Not listening (\(why)); trying again in \(Int(wait)) s")
     }
 
+    /// Diagnostic mode (gear menu): what was heard goes to this phone's own session log, to find
+    /// how recognition writes her name. Off by default; nothing leaves the phone.
+    static var diagnostic: Bool { UserDefaults.standard.bool(forKey: "raya.diagnostic") }
+
     private func stopListening() {
+        if Self.diagnostic, !transcript.isEmpty, taskStarted >= 0 { log("[Raya] Heard (diagnostic): \(transcript)") }
         task?.cancel()
         task = nil
         request?.endAudio()
@@ -308,18 +319,62 @@ final class Raya: NSObject {
         }
     }
 
+    /// The city for "what's the weather?" without one (gear menu).
+    static var homeCity: String? {
+        let c = UserDefaults.standard.string(forKey: "raya.city")?.trimmingCharacters(in: .whitespaces) ?? ""
+        return c.isEmpty ? nil : c
+    }
+
     private func run(_ commands: [RayaCommand], heard: String) {
+        // The weather needs the network: Raya fetches it, then says it with the rest.
+        if let weather = commands.first(where: { if case .weather = $0 { true } else { false } }), case .weather(let named) = weather {
+            let rest = commands.filter { if case .weather = $0 { false } else { true } }
+            guard let city = named ?? Self.homeCity else {
+                runLocal(rest, heard: heard, extra: RayaPhrases.say(.noCity, language))
+                return
+            }
+            phase = .thinking
+            show(heard: heard, reply: RayaPhrases.thinking(language), seconds: 12)
+            let language = self.language
+            Task { @MainActor [weak self] in
+                var line: String
+                do {
+                    let report = try await RayaWeather().current(city: city, language: language)
+                    line = RayaWeather.sentence(report, language)
+                    log("[Raya] weather done")
+                } catch RayaWeather.Failure.unknownPlace {
+                    line = RayaPhrases.say(.unknownCity, language)
+                } catch RayaWeather.Failure.offline {
+                    line = RayaPhrases.say(.offline, language)
+                } catch {
+                    line = RayaPhrases.say(.failed, language)
+                }
+                self?.runLocal(rest, heard: heard, extra: line, credit: "Open-Meteo.com")
+            }
+            return
+        }
+        runLocal(commands, heard: heard)
+    }
+
+    private func runLocal(_ commands: [RayaCommand], heard: String, extra: String? = nil, credit: String? = nil) {
         var replies: [String] = []
         for command in commands {
+            switch command {
+            case .time: replies.append(RayaPhrases.time(Date(), language)); continue
+            case .date: replies.append(RayaPhrases.date(Date(), language)); continue
+            default: break
+            }
             let ok = perform?(command) ?? false
             log("[Raya] \(command.logName) \(ok ? "done" : "not possible")")
             replies.append(ok ? RayaPhrases.done(command, language) : RayaPhrases.say(.notFound, language))
         }
-        answer(heard: heard, replies.joined(separator: ". "))
+        if let extra { replies.append(extra) }
+        answer(heard: heard, replies.joined(separator: ". "), credit: credit)
     }
 
-    private func answer(heard: String, _ reply: String) {
-        show(heard: heard, reply: reply, seconds: 6)
+    private func answer(heard: String, _ reply: String, credit: String? = nil) {
+        // Open-Meteo's licence asks for its name beside its data: it stays on the line, unspoken.
+        show(heard: heard, reply: credit.map { reply + "  · " + $0 } ?? reply, seconds: 8)
         speak(reply, then: .off, show: false)
     }
 
@@ -352,8 +407,9 @@ final class Raya: NSObject {
         let preferred = voices.filter { $0.language == language.localeID }
         let pool = preferred.isEmpty ? voices : preferred
         let sorted = pool.sorted { a, b in
-            if (a.gender == .female) != (b.gender == .female) { return a.gender == .female }
-            return a.quality.rawValue > b.quality.rawValue
+            // The best quality first (an enhanced or premium voice the user downloaded), then female.
+            if a.quality != b.quality { return a.quality.rawValue > b.quality.rawValue }
+            return a.gender == .female && b.gender != .female
         }
         return sorted.first ?? AVSpeechSynthesisVoice(language: language.localeID)
     }
@@ -424,6 +480,10 @@ extension RayaCommand {
         case .recentre: "recentre"
         case .goHome: "home"
         case .openURL: "open a page"
+        case .openSite(let site): "open \(site.rawValue)"
+        case .time: "time"
+        case .date: "date"
+        case .weather: "weather"
         case .search: "search"
         case .passthrough: "passthrough"
         case .hands: "hands"
@@ -444,17 +504,17 @@ struct RayaStatusView: View {
                 if !heard.isEmpty {
                     Text(verbatim: "“\(heard)”")
                         .font(.system(size: 50, weight: .medium, design: PanelStyle.font))
-                        .foregroundStyle(PanelStyle.dim)
+                        .foregroundStyle(PanelStyle.dim).legible()
                         .lineLimit(1)
                         .truncationMode(.head)
                 }
                 HStack(spacing: 18) {
                     Image(systemName: "waveform")
                         .font(.system(size: 60, weight: .semibold))
-                        .foregroundStyle(PanelStyle.accent)
+                        .foregroundStyle(PanelStyle.accent).legible()
                     Text(verbatim: reply)
                         .font(.system(size: 66, weight: .semibold, design: PanelStyle.font))
-                        .foregroundStyle(PanelStyle.text)
+                        .foregroundStyle(PanelStyle.text).legible()
                         .lineLimit(2)
                         .minimumScaleFactor(0.6)
                 }

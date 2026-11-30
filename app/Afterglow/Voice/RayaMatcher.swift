@@ -38,6 +38,9 @@ enum RayaMatcher {
     static let wakePhrases: [String] = [
         // Arabic
         "يا رايا", "يارايا", "يا رايه", "يارايه", "يا ريا", "يا ريه", "يا راية", "رايا",
+        // How on-device recognition also writes it (the first phone round, 2026-11-30, heard her
+        // name twice in seven minutes): run together, or as the name Yara.
+        "يارا", "يا را", "يا رايه", "يا رية", "يا ريّا", "يا رايع", "يا ريا يا", "ياريا", "ياريه",
         // English and German
         "hey raya", "hey raja", "hey raia", "hey rya", "hey ryah", "hey rayah", "hey rhaya",
         "hi raya", "hallo raya", "hey raya", "ok raya", "okay raya", "raya",
@@ -91,6 +94,19 @@ enum RayaMatcher {
     private static let searchPrefixes = ["ابحث عن", "ابحثي عن", "دور علي", "دوري علي", "ابحث", "ابحثي", "دور",
                                          "search for", "search", "look up", "google", "suche nach", "such nach", "suche", "such"]
     private static let homeAlone = ["الرئيسيه", "الشاشه الرئيسيه", "home", "go home", "startseite"]
+    private static let timeWords = ["الساعه", "الوقت", "time", "uhr", "spat", "uhrzeit"]
+    private static let dateWords = ["التاريخ", "اليوم", "date", "datum", "today", "heute"]
+    private static let weatherWords = ["الطقس", "طقس", "الجو", "جو", "الحراره", "حراره", "weather", "temperature", "wetter", "temperatur"]
+    /// Words that name a place: a weather question with one goes to Gemini, which reads the city.
+    private static let placeMarkers = ["في", "ب", "in", "at", "fur"]
+    private static let andWords = ["و", "ثم", "بعدين", "and", "then", "und", "dann"]
+    private static let siteWords: [RayaSite: [String]] = [
+        .whatsapp: ["واتساب", "واتس", "الواتساب", "الواتس", "وتساب", "whatsapp"],
+        .instagram: ["انستغرام", "انستجرام", "الانستغرام", "الانستا", "انستا", "instagram", "insta"],
+        .youtube: ["يوتيوب", "اليوتيوب", "youtube"],
+        .tiktok: ["تيك توك", "تيكتوك", "التيك توك", "tiktok", "tik tok"],
+        .facebook: ["فيسبوك", "فيس بوك", "الفيسبوك", "الفيس", "facebook"],
+    ]
 
     /// The lists are written as people spell them and compared as the speech is: normalised.
     private static func has(_ words: [String], _ list: [String]) -> Bool {
@@ -106,10 +122,33 @@ enum RayaMatcher {
         guard !n.isEmpty else { return nil }
         let words = n.split(separator: " ").map(String.init)
 
+        // Two actions in one sentence ("open the browser and search for …") go to Gemini whole,
+        // so the second half is not lost (the first phone round, 2026-11-30).
+        let verbLists = [openWords, closeWords, minimizeWords, restoreWords, largerWords, smallerWords, moveWords, searchPrefixes]
+        let verbs = Set(verbLists.flatMap { $0 }.filter { !$0.contains(" ") }.map(normalize))
+        let verbCount = words.filter { w in verbs.contains(w) || (w.hasPrefix("و") && verbs.contains(String(w.dropFirst()))) }.count
+        if verbCount >= 2 || (words.count > 2 && words.dropFirst().contains { andWords.contains($0) }) { return nil }
+
         // "Search for …": everything after the prefix is the query.
         for prefix in searchPrefixes.map(normalize) where n == prefix || n.hasPrefix(prefix + " ") {
             let query = String(n.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
             return RayaCommand.safeQuery(query).map { .search($0) }
+        }
+
+        // The time, the date and the weather where Raya is set.
+        let hasPlace = words.contains { placeMarkers.contains($0) }
+        // Only the weather now is known here; tomorrow's goes to Gemini.
+        let future = has(words, ["بكره", "بكرا", "غدا", "tomorrow", "morgen"])
+        if has(words, weatherWords) { return hasPlace || future ? nil : .weather(nil) }
+        if has(words, timeWords) && words.count <= 4 && !has(words, dateWords) { return .time }
+        if has(words, dateWords) && words.count <= 4 { return .date }
+
+        // A site by its name: "open WhatsApp", "يوتيوب".
+        for (site, names) in siteWords {
+            let normalizedNames = names.map(normalize)
+            if normalizedNames.contains(where: { name in n == name || n.hasSuffix(" " + name) || n.contains(" " + name + " ") || n.hasPrefix(name + " ") }) {
+                if words.count <= 4 { return .openSite(site) }
+            }
         }
 
         if homeAlone.map(normalize).contains(n) { return .goHome }

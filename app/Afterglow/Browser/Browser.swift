@@ -122,18 +122,33 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
     // MARK: Tabs
 
     @discardableResult
-    func newTab(private isPrivate: Bool, url: URL?) -> WebTab? {
+    func newTab(private isPrivate: Bool, url: URL?, userAgent: String? = nil) -> WebTab? {
         guard tabs.count < Self.maxTabs else { log("[WebXR] No more than \(Self.maxTabs) tabs"); return nil }
         let configuration = WebTab.configuration(private: isPrivate, userScripts: WebBridge.userScripts(config: config), handler: self,
                                                  handlerNames: [WebBridge.handlerName])
         let tab = WebTab(device: device, isPrivate: isPrivate, configuration: configuration, pageSize: pageSize)
         tab.setTextScale(percent: textScalePercent)
+        if let userAgent { tab.webView.customUserAgent = userAgent }
         tab.onChange = { [weak self] tab in self?.tabChanged(tab) }
         tabs.append(tab)
         switchTab(tabs.count - 1)
         if let url { tab.load(url) } else { loadStartPage(in: tab) }
         log("[WebXR] New \(isPrivate ? "private " : "")tab \(tabs.count)")
         return tab
+    }
+
+    /// Safari on a Mac, for sites that turn phones away (WhatsApp Web).
+    static let desktopUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
+    /// A site from Home's site tiles: its tab when one is open, else a new tab (fork).
+    func openSite(_ url: URL, desktop: Bool) {
+        let host = url.host ?? ""
+        let base = host.split(separator: ".").suffix(2).joined(separator: ".")
+        if let i = tabs.firstIndex(where: { ($0.webView.url?.host ?? "").hasSuffix(base) }) {
+            switchTab(i)
+            return
+        }
+        newTab(private: false, url: url, userAgent: desktop ? Self.desktopUserAgent : nil)
     }
 
     func switchTab(_ index: Int) {

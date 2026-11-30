@@ -80,30 +80,41 @@ final class ScenePanel {
     }
 }
 
+extension View {
+    /// Type and icons with PanelStyle's halo under them, readable over a bright room.
+    func legible() -> some View { shadow(color: PanelStyle.halo, radius: 4, x: 0, y: 1) }
+}
+
 /// The look shared by every panel: Afterglow glass. Dark, slightly violet glass with a soft
 /// top highlight and a hairline rim, large rounded corners, bright rounded type, one accent for
 /// what the gaze is on. Type is sized for a phone behind cardboard lenses: nothing a panel shows
 /// is under about 1.5 degrees tall at its usual distance (the first phone round, 2026-11-07,
 /// found the earlier sizes unreadable), so each panel shows few things, large.
 enum PanelStyle {
-    static let background = Color(red: 0.08, green: 0.05, blue: 0.16).opacity(0.78)
-    static let glassTop = Color(red: 0.16, green: 0.12, blue: 0.30).opacity(0.80)
-    static let glassBottom = Color(red: 0.05, green: 0.03, blue: 0.12).opacity(0.88)
-    static let rim = Color.white.opacity(0.22)
-    static let key = Color.white.opacity(0.10)
-    static let keyHover = Color(red: 1.0, green: 0.25, blue: 0.75).opacity(0.85)
+    // This fork: medium grey glass in the manner of iOS 27 instead of the violet (owner of the
+    // fork, 2026-11-30), so the room shows through and the type stays readable in bright rooms.
+    static let background = Color(white: 0.24).opacity(0.55)
+    static let glassTop = Color(white: 0.27).opacity(0.50)
+    static let glassBottom = Color(white: 0.20).opacity(0.58)
+    static let rim = Color.white.opacity(0.30)
+    static let key = Color.white.opacity(0.12)
+    static let keyHover = Color.white.opacity(0.40)
     static let text = Color.white
-    static let dim = Color.white.opacity(0.62)
-    static let accent = Color(red: 0.2, green: 0.9, blue: 1.0)
-    static let pink = Color(red: 1.0, green: 0.3, blue: 0.75)
-    static let font: Font.Design = .rounded
+    static let dim = Color.white.opacity(0.78)
+    static let accent = Color(red: 0.39, green: 0.80, blue: 1.0)
+    /// The hover ring and glow: white on grey glass.
+    static let pink = Color.white.opacity(0.95)
+    /// SF Pro, the system face of macOS and iOS: plainer and clearer than the rounded one.
+    static let font: Font.Design = .default
+    /// A soft dark halo behind type and icons, for bright rooms seen through the glass.
+    static let halo = Color.black.opacity(0.45)
 
     /// The panel's own backdrop.
     static func glass(radius: CGFloat = 56) -> some View {
         RoundedRectangle(cornerRadius: radius, style: .continuous)
             .fill(LinearGradient(colors: [glassTop, glassBottom], startPoint: .top, endPoint: .bottom))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 3))
+                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.45), Color.white.opacity(0.15)], startPoint: .top, endPoint: .bottom), lineWidth: 3))
     }
 
     /// A control's fill and ring: raised glass, lit pink when hovered.
@@ -111,7 +122,7 @@ enum PanelStyle {
         RoundedRectangle(cornerRadius: radius, style: .continuous)
             .fill(hovered ? keyHover : (accent ? Color.white.opacity(0.22) : key))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(hovered ? Color.white.opacity(0.7) : Color.white.opacity(0.16), lineWidth: hovered ? 4 : 2))
+                .strokeBorder(hovered ? Color.white.opacity(0.95) : Color.white.opacity(0.18), lineWidth: hovered ? 4 : 2))
             .shadow(color: hovered ? pink.opacity(0.6) : .clear, radius: 24)
     }
 }
@@ -142,10 +153,10 @@ struct ButtonsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .font(.system(size: 84, weight: .semibold, design: PanelStyle.font))
-                        .foregroundStyle(titleHighlight ? PanelStyle.accent : PanelStyle.text)
+                        .foregroundStyle(titleHighlight ? PanelStyle.accent : PanelStyle.text).legible()
                         .lineLimit(1)
                     if let subtitle {
-                        Text(subtitle).font(.system(size: 54, weight: .regular, design: PanelStyle.font)).foregroundStyle(PanelStyle.dim).lineLimit(1)
+                        Text(subtitle).font(.system(size: 54, weight: .medium, design: PanelStyle.font)).foregroundStyle(PanelStyle.dim).legible().lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 48)
@@ -176,7 +187,7 @@ struct ButtonBody: View {
     @ViewBuilder private func icon(size: CGFloat) -> some View {
         if let icon = button.icon {
             if isSymbol {
-                Image(systemName: icon).font(.system(size: size, weight: .medium)).foregroundStyle(PanelStyle.text)
+                Image(systemName: icon).font(.system(size: size, weight: .medium)).foregroundStyle(PanelStyle.text).legible()
             } else {
                 Text(icon).font(.system(size: size * 1.05))
             }
@@ -189,23 +200,23 @@ struct ButtonBody: View {
         case .key:
             PanelStyle.control(hovered: hovered, radius: min(28, h * 0.22))
                 .overlay(Text(button.label)
-                    .font(.system(size: max(60, min(h * 0.55, 96)), weight: .medium, design: PanelStyle.font))
-                    .foregroundStyle(PanelStyle.text).minimumScaleFactor(0.5).lineLimit(1).padding(6))
+                    .font(.system(size: max(60, min(h * 0.55, 96)), weight: .semibold, design: PanelStyle.font))
+                    .foregroundStyle(PanelStyle.text).legible().minimumScaleFactor(0.5).lineLimit(1).padding(6))
         case .tile:
             PanelStyle.control(hovered: hovered, radius: min(44, h * 0.16), accent: button.accent)
                 .overlay(VStack(spacing: h * 0.06) {
                     icon(size: h * 0.36)
                     Text(button.label)
-                        .font(.system(size: max(56, min(h * 0.17, 72)), weight: .medium, design: PanelStyle.font))
-                        .foregroundStyle(PanelStyle.text).minimumScaleFactor(0.6).lineLimit(1)
+                        .font(.system(size: max(56, min(h * 0.17, 72)), weight: .semibold, design: PanelStyle.font))
+                        .foregroundStyle(PanelStyle.text).legible().minimumScaleFactor(0.6).lineLimit(1)
                 }.padding(10))
         case .pill:
             PanelStyle.control(hovered: hovered, radius: h / 2, accent: button.accent)
                 .overlay(HStack(spacing: 18) {
                     icon(size: h * 0.42)
                     Text(button.label)
-                        .font(.system(size: max(60, min(h * 0.46, 84)), weight: .medium, design: PanelStyle.font))
-                        .foregroundStyle(PanelStyle.text).minimumScaleFactor(0.5).lineLimit(1)
+                        .font(.system(size: max(60, min(h * 0.46, 84)), weight: .semibold, design: PanelStyle.font))
+                        .foregroundStyle(PanelStyle.text).legible().minimumScaleFactor(0.5).lineLimit(1)
                 }.padding(.horizontal, 24))
         case .round where button.light > 0:
             let d = min(rect.width, h)
@@ -220,22 +231,22 @@ struct ButtonBody: View {
                 .frame(width: min(rect.width, h), height: min(rect.width, h))
                 .overlay(Group {
                     if button.icon != nil { icon(size: min(rect.width, h) * 0.42) }
-                    else { Text(button.label).font(.system(size: max(60, min(h * 0.48, 90)), weight: .medium, design: PanelStyle.font)).foregroundStyle(PanelStyle.text).minimumScaleFactor(0.5).lineLimit(1) }
+                    else { Text(button.label).font(.system(size: max(60, min(h * 0.48, 90)), weight: .semibold, design: PanelStyle.font)).foregroundStyle(PanelStyle.text).legible().minimumScaleFactor(0.5).lineLimit(1) }
                 })
         case .row:
             PanelStyle.control(hovered: hovered, radius: min(30, h * 0.3))
                 .overlay(HStack {
                     icon(size: h * 0.42)
-                    Text(button.label).font(.system(size: max(60, min(h * 0.46, 78)), weight: .medium, design: PanelStyle.font)).foregroundStyle(PanelStyle.text).lineLimit(1)
+                    Text(button.label).font(.system(size: max(60, min(h * 0.46, 78)), weight: .semibold, design: PanelStyle.font)).foregroundStyle(PanelStyle.text).legible().lineLimit(1)
                     Spacer(minLength: 12)
                     if let value = button.value {
-                        Text(value).font(.system(size: max(60, min(h * 0.46, 78)), weight: .regular, design: PanelStyle.font)).foregroundStyle(button.accent ? PanelStyle.accent : PanelStyle.dim).lineLimit(1)
+                        Text(value).font(.system(size: max(60, min(h * 0.46, 78)), weight: .medium, design: PanelStyle.font)).foregroundStyle(button.accent ? PanelStyle.accent : PanelStyle.dim).legible().lineLimit(1)
                     }
                 }.padding(.horizontal, 32))
         case .label:
             Text(button.label)
-                .font(.system(size: max(60, min(h * 0.55, 84)), weight: .regular, design: PanelStyle.font))
-                .foregroundStyle(button.accent ? PanelStyle.accent : PanelStyle.text).minimumScaleFactor(0.5).lineLimit(2)
+                .font(.system(size: max(60, min(h * 0.55, 84)), weight: .medium, design: PanelStyle.font))
+                .foregroundStyle(button.accent ? PanelStyle.accent : PanelStyle.text).legible().minimumScaleFactor(0.5).lineLimit(2)
                 .frame(width: rect.width, height: rect.height, alignment: .leading)
         }
     }

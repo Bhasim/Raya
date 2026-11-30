@@ -59,6 +59,60 @@ final class RayaTests: XCTestCase {
         XCTAssertEqual(RayaMatcher.match("open youtube.com"), .openURL(URL(string: "https://youtube.com")!))
     }
 
+    func testMoreWaysTheNameIsWritten() {
+        XCTAssertEqual(RayaMatcher.afterWake("يارا افتح المتصفح"), "افتح المتصفح")
+        XCTAssertEqual(RayaMatcher.afterWake("يا ريا"), "")
+    }
+
+    func testTwoActionsGoToGeminiWhole() {
+        XCTAssertNil(RayaMatcher.match("افتح المتصفح وابحث عن قطط"))
+        XCTAssertNil(RayaMatcher.match("open the browser and search for cats"))
+        XCTAssertNil(RayaMatcher.match("öffne den Browser und suche Katzen"))
+    }
+
+    func testTimeDateWeatherAndSites() {
+        XCTAssertEqual(RayaMatcher.match("كم الساعة"), .time)
+        XCTAssertEqual(RayaMatcher.match("what time is it"), .time)
+        XCTAssertEqual(RayaMatcher.match("ما تاريخ اليوم"), .date)
+        XCTAssertEqual(RayaMatcher.match("كم درجة الحرارة"), .weather(nil))
+        XCTAssertEqual(RayaMatcher.match("wie ist das Wetter"), .weather(nil))
+        XCTAssertNil(RayaMatcher.match("الطقس في القاهرة"))   // a city: Gemini reads it
+        XCTAssertEqual(RayaMatcher.match("افتح واتساب"), .openSite(.whatsapp))
+        XCTAssertEqual(RayaMatcher.match("يوتيوب"), .openSite(.youtube))
+        XCTAssertEqual(RayaMatcher.match("open instagram"), .openSite(.instagram))
+        XCTAssertEqual(RayaMatcher.match("ابحث عن اخبار اليوم"), .search("اخبار اليوم"))
+        XCTAssertEqual(RayaCommand.from(name: "get_weather", args: ["city": "Kairo"]), .weather("Kairo"))
+        XCTAssertNil(RayaCommand.from(name: "get_weather", args: ["city": "x; drop"]))
+        XCTAssertNil(RayaCommand.from(name: "open_site", args: ["site": "myspace"]))
+    }
+
+    func testWeatherRepliesAreRead() throws {
+        let place = try RayaWeather.parsePlace(Data(#"{"results":[{"name":"برلين","latitude":52.52,"longitude":13.41}]}"#.utf8))
+        XCTAssertEqual(place.name, "برلين")
+        XCTAssertThrowsError(try RayaWeather.parsePlace(Data(#"{"generationtime_ms":0.1}"#.utf8))) { error in
+            XCTAssertEqual(error as? RayaWeather.Failure, .unknownPlace)
+        }
+        let current = try RayaWeather.parseCurrent(Data(#"{"current":{"time":"2026-11-30T21:15","interval":900,"temperature_2m":1.9,"weather_code":3}}"#.utf8))
+        XCTAssertEqual(current.0, 1.9, accuracy: 0.001)
+        XCTAssertEqual(current.1, 3)
+        XCTAssertTrue(RayaWeather.sentence(.init(place: "برلين", celsius: 1.9, code: 3), .arabic).contains("2"))
+    }
+
+    func testResizingWithTheHands() {
+        XCTAssertEqual(ZoomGesture.width(start: 1.8, ratio: 2), 3.6, accuracy: 0.001)
+        XCTAssertEqual(ZoomGesture.width(start: 1.8, ratio: 10), ZoomGesture.maxWidth)
+        XCTAssertEqual(ZoomGesture.width(start: 1.8, ratio: 0.01), ZoomGesture.minWidth)
+        XCTAssertEqual(ZoomGesture.width(start: 1.8, ratio: .nan), 1.8)
+        XCTAssertEqual(ZoomGesture.textScale(start: 220, ratio: 1.5), 300)
+        XCTAssertEqual(ZoomGesture.textScale(start: 200, ratio: 0.52), 100)
+        XCTAssertTrue(ZoomGesture.isCorner(SIMD2(0.95, 0.9)))
+        XCTAssertFalse(ZoomGesture.isCorner(SIMD2(0.5, 0.9)))
+        let hit = ZoomGesture.planeHit(origin: .zero, direction: SIMD3(0, 0, -1), point: SIMD3(0, 0, -2), normal: SIMD3(0, 0, 1))
+        XCTAssertEqual(hit?.z ?? 0, -2, accuracy: 0.001)
+        XCTAssertNil(ZoomGesture.planeHit(origin: .zero, direction: SIMD3(0, 0, 1), point: SIMD3(0, 0, -2), normal: SIMD3(0, 0, 1)))
+        XCTAssertEqual(ZoomGesture.cornerWidth(hit: SIMD3(1, 0, -2), centre: SIMD3(0, 0, -2), right: SIMD3(1, 0, 0)), 2, accuracy: 0.001)
+    }
+
     func testUnclearSpeechGoesToGemini() {
         XCTAssertNil(RayaMatcher.match(""))
         XCTAssertNil(RayaMatcher.match("what's the weather like tomorrow"))
@@ -116,10 +170,13 @@ final class RayaTests: XCTestCase {
         let declarations = try XCTUnwrap(tools.first?["functionDeclarations"] as? [[String: Any]])
         let names = Set(declarations.compactMap { $0["name"] as? String })
         XCTAssertEqual(names, ["open_window", "close_window", "minimize_window", "restore_window", "resize_window", "move_window",
-                               "recentre", "go_home", "open_url", "search_web", "toggle_passthrough", "toggle_hands", "toggle_surfaces"])
+                               "recentre", "go_home", "open_url", "search_web", "toggle_passthrough", "toggle_hands", "toggle_surfaces",
+                               "open_site", "tell_time", "tell_date", "get_weather"])
         // Every declared function is one the validator accepts.
-        for name in names where name != "open_url" && name != "search_web" && name != "resize_window" {
-            XCTAssertNotNil(RayaCommand.from(name: name, args: ["kind": "browser"]), name)
+        let args: [String: [String: Any]] = ["open_url": ["url": "https://a.com"], "search_web": ["query": "x"],
+                                             "resize_window": ["kind": "browser", "direction": "larger"], "open_site": ["site": "youtube"]]
+        for name in names {
+            XCTAssertNotNil(RayaCommand.from(name: name, args: args[name] ?? ["kind": "browser"]), name)
         }
         let text = String(decoding: data, as: UTF8.self)
         XCTAssertTrue(text.contains("open the browser"))
@@ -168,9 +225,11 @@ final class RayaTests: XCTestCase {
     func testEveryCommandHasASpokenConfirmationInEveryLanguage() {
         let commands: [RayaCommand] = [.open(.browser), .close(.music), .minimize(.media), .restore(.files), .resize(.games, larger: true),
                                        .move(.places), .recentre, .goHome, .openURL(URL(string: "https://a.com")!), .search("x"),
-                                       .passthrough(nil), .hands(false), .surfaces(true)]
+                                       .passthrough(nil), .hands(false), .surfaces(true), .openSite(.tiktok)]
         for language in RayaLanguage.allCases {
             for command in commands { XCTAssertFalse(RayaPhrases.done(command, language).isEmpty) }
+            XCTAssertFalse(RayaPhrases.time(Date(), language).isEmpty)
+            XCTAssertFalse(RayaPhrases.date(Date(), language).isEmpty)
         }
     }
 }

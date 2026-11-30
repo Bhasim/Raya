@@ -68,8 +68,11 @@ struct GeminiClient: Sendable {
         You are Raya, the voice assistant inside the Afterglow VR app on an iPhone in a headset. \
         The user speaks \(language.englishName). Turn the request into calls of the provided functions. \
         Window kinds: browser, media (photos and videos), files, games, places (environments), settings, music, home. \
-        For a website the user names, call open_url with its https address. For a question to look up, call search_web. \
-        If nothing fits, do not call a function: answer in one short sentence in \(language.englishName), at most 15 words.
+        For WhatsApp, Instagram, YouTube, TikTok or Facebook call open_site. For another website the user names, call open_url \
+        with its https address. To find something on the web, call search_web. For the time, the date or the weather, call \
+        tell_time, tell_date or get_weather (with the city when one is named). Several functions may be called for one \
+        request, in order. If the user asks a general question that no function answers, do not call a function: answer it \
+        in \(language.englishName) in at most two short spoken sentences, without lists or markdown.
         """
     }
 
@@ -98,6 +101,11 @@ struct GeminiClient: Sendable {
             fn("toggle_passthrough", "Show the real room through the camera, or the virtual scene", ["on": onOff]),
             fn("toggle_hands", "Show or hide the tracked hands", ["on": onOff]),
             fn("toggle_surfaces", "Show or hide the scanned room surfaces", ["on": onOff]),
+            fn("open_site", "Open a social or video site in the browser",
+               ["site": ["type": "string", "enum": RayaSite.allCases.map(\.rawValue)]], required: ["site"]),
+            fn("tell_time", "Say the current time"),
+            fn("tell_date", "Say today's date"),
+            fn("get_weather", "Say the current weather", ["city": ["type": "string", "description": "A city name; leave out for the user's own city"]]),
         ]
     }
 
@@ -133,6 +141,6 @@ struct GeminiClient: Sendable {
         if !commands.isEmpty { return .commands(Array(commands.prefix(3))) }
         if sawCall { return .nothing }
         let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return answer.isEmpty ? .nothing : .text(String(answer.prefix(200)))
+        return answer.isEmpty ? .nothing : .text(String(answer.prefix(320)))
     }
 }

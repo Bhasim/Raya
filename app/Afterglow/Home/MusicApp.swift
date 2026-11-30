@@ -182,12 +182,12 @@ struct MusicView: View {
                     if let artwork {
                         Image(uiImage: artwork).resizable().aspectRatio(contentMode: .fill).frame(width: 280, height: 280).clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                     } else {
-                        RoundedRectangle(cornerRadius: 28, style: .continuous).fill(PanelStyle.key).frame(width: 280, height: 280).overlay(Image(systemName: "music.note").font(.system(size: 120)).foregroundStyle(PanelStyle.dim))
+                        RoundedRectangle(cornerRadius: 28, style: .continuous).fill(PanelStyle.key).frame(width: 280, height: 280).overlay(Image(systemName: "music.note").font(.system(size: 120)).foregroundStyle(PanelStyle.dim).legible())
                     }
                     VStack(alignment: .leading, spacing: 18) {
-                        Text("Apple Music").font(.system(size: 40, weight: .medium, design: .rounded)).foregroundStyle(PanelStyle.accent)
-                        Text(title).font(.system(size: 62, weight: .semibold, design: .rounded)).foregroundStyle(PanelStyle.text).lineLimit(2).minimumScaleFactor(0.6)
-                        Text(subtitle).font(.system(size: 44, design: .rounded)).foregroundStyle(PanelStyle.dim).lineLimit(2)
+                        Text("Apple Music").font(.system(size: 40, weight: .medium, design: PanelStyle.font)).foregroundStyle(PanelStyle.accent).legible()
+                        Text(title).font(.system(size: 62, weight: .semibold, design: PanelStyle.font)).foregroundStyle(PanelStyle.text).legible().lineLimit(2).minimumScaleFactor(0.6)
+                        Text(subtitle).font(.system(size: 44, design: PanelStyle.font)).foregroundStyle(PanelStyle.dim).legible().lineLimit(2)
                     }
                     Spacer(minLength: 0)
                 }

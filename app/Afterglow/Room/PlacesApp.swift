@@ -319,7 +319,7 @@ struct PlacesView: View {
                         .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
                             .strokeBorder(hovered == tile.id ? PanelStyle.pink : (tile.on ? PanelStyle.accent : Color.white.opacity(0.18)), lineWidth: hovered == tile.id || tile.on ? 6 : 2))
                         .overlay(alignment: .bottom) {
-                            Text(tile.label).font(.system(size: 52, weight: .semibold, design: .rounded)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6).padding(.bottom, 18).padding(.horizontal, 12)
+                            Text(tile.label).font(.system(size: 52, weight: .semibold, design: PanelStyle.font)).foregroundStyle(.white).legible().lineLimit(1).minimumScaleFactor(0.6).padding(.bottom, 18).padding(.horizontal, 12)
                         }
                         .position(x: r.midX, y: r.midY)
                 }

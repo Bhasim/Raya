@@ -50,6 +50,8 @@ enum RayaPhrases {
             case .passthrough(let on): return on == false ? "أطفأت عرض الغرفة" : "بدّلت عرض الغرفة"
             case .hands(let on): return on == false ? "أخفيت اليدين" : "بدّلت عرض اليدين"
             case .surfaces(let on): return on == false ? "أخفيت الأسطح" : "بدّلت عرض الأسطح"
+            case .openSite(let site): return "فتحت " + site.name
+            case .time, .date, .weather: return ""
             }
         case .german:
             switch c {
@@ -66,6 +68,8 @@ enum RayaPhrases {
             case .passthrough: return "Raumansicht umgeschaltet"
             case .hands: return "Hände umgeschaltet"
             case .surfaces: return "Oberflächen umgeschaltet"
+            case .openSite(let site): return "Ich öffne " + site.name
+            case .time, .date, .weather: return ""
             }
         case .english:
             switch c {
@@ -82,13 +86,15 @@ enum RayaPhrases {
             case .passthrough: return "Switched the room view"
             case .hands: return "Switched the hands"
             case .surfaces: return "Switched the surfaces"
+            case .openSite(let site): return "Opening " + site.name
+            case .time, .date, .weather: return ""
             }
         }
     }
 
     enum Situation {
         case yes, notFound, noKey, badKey, rateLimited, timeout, offline, failed, didNotUnderstand, heardNothing,
-             noPermission, noOnDevice, wakeInEnglish
+             noPermission, noOnDevice, wakeInEnglish, noCity, unknownCity
     }
 
     static func say(_ s: Situation, _ l: RayaLanguage) -> String {
@@ -132,6 +138,38 @@ enum RayaPhrases {
         case (.wakeInEnglish, .arabic): "قل Hey Raya بالإنجليزية لتنبيهي"
         case (.wakeInEnglish, .german): "Sag Hey Raya auf Englisch, um mich zu rufen"
         case (.wakeInEnglish, .english): "Say Hey Raya to call me"
+        case (.noCity, .arabic): "قل مثلاً: يا رايا، الطقس في برلين. أو اكتب مدينتك من زر الترس"
+        case (.noCity, .german): "Sag zum Beispiel: Hey Raya, Wetter in Berlin. Oder trag deine Stadt im Zahnrad-Menü ein"
+        case (.noCity, .english): "Say, for example: Hey Raya, weather in Berlin. Or set your city in the gear menu"
+        case (.unknownCity, .arabic): "لم أجد هذه المدينة"
+        case (.unknownCity, .german): "Diese Stadt habe ich nicht gefunden"
+        case (.unknownCity, .english): "I couldn't find that city"
+        }
+    }
+
+    /// The time, as people say it in the language.
+    static func time(_ date: Date, _ l: RayaLanguage) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: l.localeID)
+        f.timeStyle = .short
+        f.dateStyle = .none
+        let t = f.string(from: date)
+        switch l {
+        case .arabic: return "الساعة الآن " + t
+        case .german: return "Es ist " + t
+        case .english: return "It's " + t
+        }
+    }
+
+    static func date(_ date: Date, _ l: RayaLanguage) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: l.localeID)
+        f.setLocalizedDateFormatFromTemplate("EEEEdMMMMyyyy")
+        let d = f.string(from: date)
+        switch l {
+        case .arabic: return "اليوم " + d
+        case .german: return "Heute ist " + d
+        case .english: return "Today is " + d
         }
     }
 

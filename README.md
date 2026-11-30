@@ -17,6 +17,13 @@ commands are understood on the iPhone without a key; anything else goes to Gemin
 Listening for her name happens on the iPhone; when the chosen language has no on-device model, the
 wake phrase is "Hey Raya" in English. The key is kept only in the iOS Keychain. Code: `app/Afterglow/Voice/`.
 
+Also in this fork: grey glass and SF Pro type instead of the violet; a chip with the phone's heat
+(iOS's four thermal steps), battery and time; Home tiles that open WhatsApp, Instagram, YouTube,
+TikTok and Facebook as browser tabs; resizing with both hands (pinch and pull, like a trackpad), a
+window's corner, or two fingers in the phone view; taps that press what they touch in the phone
+view. Raya also tells the time, the date and the weather ([weather data by Open-Meteo.com](https://open-meteo.com/),
+CC BY 4.0; place names from [GeoNames](https://www.geonames.org/)) and answers short questions.
+
 **العربية.** شغّل رايا من زر الترس أعلى يمين شاشة الهاتف («Raya voice assistant»)، واختر لغتها
 (العربية أو الألمانية أو الإنجليزية)، وألصق مفتاح Google AI Studio المجاني في «Gemini API key…».
 ثم قل **«يا رايا»** متبوعاً بأمر، مثل: «افتح المتصفح»، «أغلق الموسيقى»، «كبّر المتصفح»، «ابحث عن …»،

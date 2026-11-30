@@ -54,6 +54,13 @@ final class Renderer {
     private(set) var lock: AppLock?
     /// Raya, the voice assistant (Voice/Raya.swift).
     private(set) var raya: Raya?
+    /// Heat, battery and time high on the right (Home/StatusChip.swift).
+    private var statusChip: StatusChip?
+    /// A resize with the hands or two fingers in progress, and a corner being dragged.
+    private var zoom: ZoomGesture?
+    private var cornerDrag: WindowKind?
+    /// The phone view's two-finger pinch: its scale since it began, and whether it ended.
+    private var phonePinch: (scale: Float, ended: Bool)?
     private var pinchHeldFrames = 0
     private var promptingForPlace = false
     private var placeEdit = TextEdit()
@@ -247,6 +254,7 @@ final class Renderer {
         // The app takes Home's place: Home closes first, so the window lands where it was.
         home.onLaunch = { [weak self] kind in self?.windows?.close(.home); self?.launch(kind) }
         home.onLock = { [weak self] in self?.lock?.lock(reason: "the menu") }
+        home.onSite = { [weak self] site in self?.openSite(site) }
         self.home = home
         let lock = AppLock(device: device)
         self.lock = lock
@@ -258,6 +266,7 @@ final class Renderer {
         let raya = Raya(device: device, settings: settings)
         raya.perform = { [weak self] command in self?.performRaya(command) ?? false }
         self.raya = raya
+        statusChip = StatusChip(device: device)
         wireSource()
         let toolbar = Toolbar(device: device, settings: settings)
         toolbar.onLaunch = { [weak self] app in self?.launch(app) }
@@ -451,8 +460,88 @@ final class Renderer {
             settings.showHandsLive = on ?? !settings.showHandsLive
         case .surfaces(let on):
             settings.surfaces = on ?? !settings.surfaces
+        case .openSite(let site):
+            openSite(site)
+        case .time, .date, .weather:
+            return false   // Raya answers these herself
         }
         return true
+    }
+
+    /// Two hands pinching and moving apart or together resize the window looked at (or, looking at
+    /// a browser page, the page's text); one hand pinching a window's lower right corner drags it;
+    /// the phone view's two-finger pinch does what two hands do (this fork, owner 2026-11-30).
+    private func resizeWithHands(windows: WindowManager, tracked: [TrackedHandState], origin: SIMD3<Float>, direction: SIMD3<Float>,
+                                 select: inout Bool, pinchHeld: Bool) {
+        let pinches = tracked.filter(\.pinched).map(\.pinchPoint)
+        var distance: Float?
+        var ended = false
+        if pinches.count >= 2 {
+            distance = simd_distance(pinches[0], pinches[1])
+        } else if let p = phonePinch {
+            // Kept between the recogniser's updates; gone once the fingers lift.
+            distance = p.scale
+            ended = p.ended
+            if p.ended { phonePinch = nil }
+        }
+        if let d = distance {
+            if zoom == nil, d > (pinches.count >= 2 ? ZoomGesture.minStartDistance : 0) {
+                let looked = windows.visible.first { $0.pane.hit(origin: origin, direction: direction) != nil || $0.titleBar.pane.hit(origin: origin, direction: direction) != nil }
+                let mid = pinches.count >= 2 ? (pinches[0] + pinches[1]) / 2 : origin + direction
+                let target = looked ?? windows.visible.min { simd_distance($0.pane.centre, mid) < simd_distance($1.pane.centre, mid) }
+                if let target {
+                    let onPage = target.kind == .browser && target.pane.hit(origin: origin, direction: direction) != nil
+                    zoom = ZoomGesture(kind: target.kind, startWidth: target.pane.widthMeters, startDistance: d, content: onPage, startText: settings.textScaleLive)
+                    windows.cancelDrag()
+                    cornerDrag = nil
+                    log("[Hands] Resize \(target.kind.rawValue)\(onPage ? " page text" : "") with \(pinches.count >= 2 ? "two hands" : "two fingers")")
+                }
+            }
+            if let z = zoom, let w = windows.window(z.kind) {
+                let ratio = d / z.startDistance
+                if z.content {
+                    let text = ZoomGesture.textScale(start: z.startText, ratio: ratio)
+                    if text != settings.textScaleLive { settings.textScaleLive = text }
+                } else {
+                    w.pane.widthMeters = ZoomGesture.width(start: z.startWidth, ratio: ratio)
+                    w.placeBar()
+                }
+            }
+            select = false
+            if ended { zoom = nil }
+            return
+        }
+        if zoom != nil { zoom = nil; log("[Hands] Resize ended") }
+        // One hand on a corner.
+        if cornerDrag == nil, select, pinches.count == 1,
+           let w = windows.visible.first(where: { $0.pane.hit(origin: origin, direction: direction).map { ZoomGesture.isCorner($0.uv) } ?? false }) {
+            cornerDrag = w.kind
+            windows.cancelDrag()
+            select = false
+            log("[Hands] Corner resize of \(w.kind.rawValue)")
+        }
+        if let kind = cornerDrag {
+            guard pinchHeld, let w = windows.window(kind) else { cornerDrag = nil; return }
+            if let hit = ZoomGesture.planeHit(origin: origin, direction: direction, point: w.pane.centre, normal: w.pane.normal) {
+                w.pane.widthMeters = ZoomGesture.cornerWidth(hit: hit, centre: w.pane.centre, right: w.pane.right)
+                w.placeBar()
+            }
+            select = false
+        }
+    }
+
+    /// A site tile or Raya: the browser opens (or comes back) on the site's own tab.
+    func openSite(_ site: RayaSite) {
+        windows?.close(.home)
+        launch(WindowKind.browser)
+        if let browser, browser.current != nil { browser.openSite(site.url, desktop: site.wantsDesktop); return }
+        Task { @MainActor [weak self] in
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(300))
+                if let browser = self?.browser, browser.current != nil { browser.openSite(site.url, desktop: site.wantsDesktop); return }
+            }
+            log("[Home] The browser had no tab for \(site.rawValue)")
+        }
     }
 
     /// The browser opens (or comes back) and loads the address; a moment later when it was just
@@ -536,6 +625,9 @@ final class Renderer {
         }
     }
     /// A long press on the screen ends an immersive session.
+    /// The phone view's two-finger pinch on the screen (MetalLayerView).
+    func screenPinched(scale: Float, ended: Bool) { phonePinch = (scale, ended) }
+
     func screenHeld() { browser?.endSession() }
     func deskLook(yawDelta: Float, pitchDelta: Float) {
         deskYaw += yawDelta
@@ -1073,6 +1165,9 @@ final class Renderer {
         var pinchHeld = tracked.contains { $0.pinched }
         if fakeHand?.pinched == true { pinchHeld = true }
         let ridingNow = (games?.current as? GridRide)?.riding ?? false
+        if let windows, !lockedNow, !ridingNow, !(browser?.isImmersive ?? false) {
+            resizeWithHands(windows: windows, tracked: tracked, origin: pointerOrigin, direction: pointerDirection, select: &select, pinchHeld: pinchHeld)
+        }
         if let windows, !lockedNow, !ridingNow {
             let result = windows.frame(head: pointerHead, select: select, pinchHeld: pinchHeld, time: t2)
             if result.consumed { select = false }
@@ -1296,6 +1391,11 @@ final class Renderer {
                 if let t = raya.panel.texture { toolbarQuads.append((t, 29)) }
             }
         }
+        if let statusChip, settings.statusChip, !lockedNow, !(browser?.isImmersive ?? false), !(media?.isProjected ?? false) {
+            statusChip.place(head: headInWorld)
+            statusChip.render()
+            if let t = statusChip.panel.texture { toolbarQuads.append((t, 30)) }
+        }
         // Places: the panel, and the scan it asks for.
         if let places, windows?.window(.places)?.minimized == false, !lockedNow {
             let origin = pointerOrigin
@@ -1464,6 +1564,7 @@ final class Renderer {
             vertices += games?.summaryPanel.pane.quad ?? BrowserWindow().quad   // 27
             vertices += toolbar?.tray.pane.quad ?? BrowserWindow().quad         // 28
             vertices += raya?.panel.pane.quad ?? BrowserWindow().quad           // 29
+            vertices += statusChip?.panel.pane.quad ?? BrowserWindow().quad     // 30
             while quadBuffers.count < 3 { quadBuffers.append(device.makeBuffer(length: 65536, options: .storageModeShared)!) }
             quadBufferIndex = (quadBufferIndex + 1) % quadBuffers.count
             let buffer = quadBuffers[quadBufferIndex]
