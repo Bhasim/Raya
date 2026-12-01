@@ -44,10 +44,19 @@ enum RayaPhrases {
             case .resize(let k, let larger): return (larger ? "كبّرت " : "صغّرت ") + kindName(k, l)
             case .move(let k): return "أحضرت " + kindName(k, l) + " أمامك"
             case .moveSide(let k, let left): return "حرّكت " + kindName(k, l) + (left ? " إلى اليسار" : " إلى اليمين")
+            case .front(let a):
+                switch a {
+                case .close: return "أغلقت النافذة"
+                case .minimize: return "أخفيت النافذة"
+                case .larger: return "كبّرت النافذة"
+                case .smaller: return "صغّرت النافذة"
+                case .left: return "حرّكتها إلى اليسار"
+                case .right: return "حرّكتها إلى اليمين"
+                }
             case .recentre: return "رتّبت النوافذ أمامك"
             case .goHome: return "هذه القائمة الرئيسية"
             case .openURL(let u): return "أفتح " + (u.host ?? "الصفحة")
-            case .search(let q): return "أبحث عن " + q
+            case .search(let q): return "أبحث في جوجل عن " + q
             case .passthrough(let on): return on == false ? "أطفأت عرض الغرفة" : "بدّلت عرض الغرفة"
             case .hands(let on): return on == false ? "أخفيت اليدين" : "بدّلت عرض اليدين"
             case .surfaces(let on): return on == false ? "أخفيت الأسطح" : "بدّلت عرض الأسطح"
@@ -63,10 +72,19 @@ enum RayaPhrases {
             case .resize(let k, let larger): return "Ich mache " + kindName(k, l) + (larger ? " größer" : " kleiner")
             case .move(let k): return "Ich hole " + kindName(k, l) + " nach vorn"
             case .moveSide(let k, let left): return "Ich schiebe " + kindName(k, l) + (left ? " nach links" : " nach rechts")
+            case .front(let a):
+                switch a {
+                case .close: return "Fenster geschlossen"
+                case .minimize: return "Fenster minimiert"
+                case .larger: return "Fenster größer"
+                case .smaller: return "Fenster kleiner"
+                case .left: return "Nach links geschoben"
+                case .right: return "Nach rechts geschoben"
+                }
             case .recentre: return "Fenster neu ausgerichtet"
             case .goHome: return "Hier ist das Menü"
             case .openURL(let u): return "Ich öffne " + (u.host ?? "die Seite")
-            case .search(let q): return "Ich suche nach " + q
+            case .search(let q): return "Ich suche bei Google nach " + q
             case .passthrough: return "Raumansicht umgeschaltet"
             case .hands: return "Hände umgeschaltet"
             case .surfaces: return "Oberflächen umgeschaltet"
@@ -82,10 +100,19 @@ enum RayaPhrases {
             case .resize(let k, let larger): return "Made " + kindName(k, l) + (larger ? " larger" : " smaller")
             case .move(let k): return "Brought " + kindName(k, l) + " in front of you"
             case .moveSide(let k, let left): return "Moved " + kindName(k, l) + (left ? " to the left" : " to the right")
+            case .front(let a):
+                switch a {
+                case .close: return "Window closed"
+                case .minimize: return "Window minimized"
+                case .larger: return "Window larger"
+                case .smaller: return "Window smaller"
+                case .left: return "Moved to the left"
+                case .right: return "Moved to the right"
+                }
             case .recentre: return "Windows re-centred"
             case .goHome: return "Here is the menu"
             case .openURL(let u): return "Opening " + (u.host ?? "the page")
-            case .search(let q): return "Searching for " + q
+            case .search(let q): return "Searching Google for " + q
             case .passthrough: return "Switched the room view"
             case .hands: return "Switched the hands"
             case .surfaces: return "Switched the surfaces"

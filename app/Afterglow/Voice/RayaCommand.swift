@@ -79,6 +79,11 @@ enum RayaSite: String, CaseIterable, Sendable {
     var host: String { url.host ?? "" }
 }
 
+/// What a spoken "this window" (no app named) can do, to the window the user is looking at.
+enum RayaFrontAction: Equatable, Sendable {
+    case close, minimize, larger, smaller, left, right
+}
+
 /// Everything Raya can do: a whitelist. Text from speech or from Gemini only ever becomes one of
 /// these after validation; anything else is ignored.
 enum RayaCommand: Equatable, Sendable {
@@ -99,6 +104,8 @@ enum RayaCommand: Equatable, Sendable {
     case hands(Bool?)
     case surfaces(Bool?)
     case openSite(RayaSite)
+    /// The window in front of the user: the one looked at, else the last opened.
+    case front(RayaFrontAction)
     /// Answered by Raya herself: the time and date on the phone, the weather from Open-Meteo.
     case time
     case date
@@ -114,6 +121,11 @@ enum RayaCommand: Equatable, Sendable {
         guard let name = (value as? String)?.trimmingCharacters(in: .whitespaces).lowercased(),
               let kind = WindowKind(rawValue: name), kinds.contains(kind) else { return nil }
         return kind
+    }
+
+    /// "current": the window in front of the user, when no app is named.
+    static func isCurrent(_ value: Any?) -> Bool {
+        (value as? String)?.trimmingCharacters(in: .whitespaces).lowercased() == "current"
     }
 
     /// Only https addresses with a host, no user name or password in them, of a sane length.
@@ -150,10 +162,21 @@ enum RayaCommand: Equatable, Sendable {
     static func from(name: String, args: [String: Any]) -> RayaCommand? {
         switch name {
         case "open_window": return kind(args["kind"]).map { .open($0) }
-        case "close_window": return kind(args["kind"]).map { .close($0) }
-        case "minimize_window": return kind(args["kind"]).map { .minimize($0) }
+        case "close_window":
+            if isCurrent(args["kind"]) { return .front(.close) }
+            return kind(args["kind"]).map { .close($0) }
+        case "minimize_window":
+            if isCurrent(args["kind"]) { return .front(.minimize) }
+            return kind(args["kind"]).map { .minimize($0) }
         case "restore_window": return kind(args["kind"]).map { .restore($0) }
         case "resize_window":
+            if isCurrent(args["kind"]), let d = args["direction"] as? String {
+                switch d.lowercased() {
+                case "larger": return .front(.larger)
+                case "smaller": return .front(.smaller)
+                default: return nil
+                }
+            }
             guard let k = kind(args["kind"]), let d = args["direction"] as? String else { return nil }
             switch d.lowercased() {
             case "larger": return .resize(k, larger: true)
@@ -161,6 +184,13 @@ enum RayaCommand: Equatable, Sendable {
             default: return nil
             }
         case "move_window":
+            if isCurrent(args["kind"]) {
+                switch (args["to"] as? String)?.lowercased() {
+                case "left": return .front(.left)
+                case "right": return .front(.right)
+                default: return nil
+                }
+            }
             guard let k = kind(args["kind"]) else { return nil }
             switch (args["to"] as? String)?.lowercased() {
             case nil, "front", "here": return .move(k)
@@ -188,13 +218,13 @@ enum RayaCommand: Equatable, Sendable {
         }
     }
 
-    /// The search address, as the browser's own address bar makes one.
+    /// The search address: Google's (this fork; the browser's own address bar uses DuckDuckGo).
     static func searchURL(_ query: String) -> URL? {
         // Escaped by hand: URLComponents leaves "&" and "+" in a query value as they are.
         // ASCII only: a non-ASCII letter left unescaped is not a valid percent-encoded query.
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         guard let escaped = query.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-        var c = URLComponents(string: "https://duckduckgo.com/")
+        var c = URLComponents(string: "https://www.google.com/search")
         c?.percentEncodedQuery = "q=" + escaped
         return c?.url
     }

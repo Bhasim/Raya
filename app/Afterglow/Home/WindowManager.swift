@@ -66,11 +66,11 @@ final class AppWindow {
     func layoutBar() {
         var b: [ScenePanel.Button] = []
         // Traffic lights at the top left (close, minimize, size), the name as a grab handle, move.
-        b.append(.init(id: "close", rect: CGRect(x: 0.02, y: 0.08, width: 0.08, height: 0.84), label: String(localized: "Close"), icon: "xmark", style: .round, light: 1))
-        b.append(.init(id: "minimize", rect: CGRect(x: 0.105, y: 0.08, width: 0.08, height: 0.84), label: String(localized: "Minimize"), icon: "minus", style: .round, light: 2))
-        b.append(.init(id: "larger", rect: CGRect(x: 0.19, y: 0.08, width: 0.08, height: 0.84), label: String(localized: "Size"), icon: "arrow.up.left.and.arrow.down.right", style: .round, light: 3))
-        b.append(.init(id: "title", rect: CGRect(x: 0.29, y: 0.05, width: 0.58, height: 0.9), label: kind.title, wide: true, icon: "line.3.horizontal", style: .pill, accent: moving || grabbed))
-        b.append(.init(id: "move", rect: CGRect(x: 0.89, y: 0.05, width: 0.095, height: 0.9), label: String(localized: "Move"), icon: moving ? "mappin.and.ellipse" : "arrow.up.and.down.and.arrow.left.and.right", style: .round, accent: moving))
+        b.append(.init(id: "close", rect: CGRect(x: 0.02, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Close"), icon: "xmark", style: .round, light: 1))
+        b.append(.init(id: "minimize", rect: CGRect(x: 0.105, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Minimize"), icon: "minus", style: .round, light: 2))
+        b.append(.init(id: "larger", rect: CGRect(x: 0.19, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Size"), icon: "arrow.up.left.and.arrow.down.right", style: .round, light: 3))
+        b.append(.init(id: "title", rect: CGRect(x: 0.29, y: 0.03, width: 0.58, height: 0.72), label: kind.title, wide: true, icon: "line.3.horizontal", style: .pill, accent: moving || grabbed))
+        b.append(.init(id: "move", rect: CGRect(x: 0.89, y: 0.03, width: 0.095, height: 0.72), label: String(localized: "Move"), icon: moving ? "mappin.and.ellipse" : "arrow.up.and.down.and.arrow.left.and.right", style: .round, accent: moving))
         titleBar.set(buttons: b, version: "bar|\(kind.rawValue)|\(moving)|\(grabbed)|\(sizeIndex)")
     }
 
@@ -86,13 +86,14 @@ final class AppWindow {
     static let registeredTo = "Registered to Baha Alden"
 
     func render() {
-        titleBar.render(ZStack(alignment: .bottomTrailing) {
+        // The mark sits in the middle of the bar's bottom edge, under the buttons.
+        titleBar.render(ZStack(alignment: .bottom) {
             ButtonsView(size: CGSize(width: 1600, height: 150), buttons: titleBar.buttons, hovered: titleBar.hovered, title: nil, titleHighlight: false)
             Text(verbatim: Self.registeredTo)
-                .font(.system(size: 26, weight: .medium, design: PanelStyle.font))
+                .font(.system(size: 27, weight: .medium, design: PanelStyle.font))
                 .foregroundStyle(PanelStyle.dim).legible()
-                .padding(.trailing, 230)
-                .padding(.bottom, 14)
+                .lineLimit(1)
+                .padding(.bottom, 7)
         })
     }
 }

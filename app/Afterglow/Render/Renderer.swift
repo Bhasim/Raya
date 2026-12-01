@@ -438,12 +438,17 @@ final class Renderer {
             launch(kind)
         case .resize(let kind, let larger):
             guard let w = windows.window(kind) else { return false }
-            let index = min(max(w.sizeIndex + (larger ? 1 : -1), 0), AppWindow.widths.count - 1)
-            guard index != w.sizeIndex else { return false }
-            w.sizeIndex = index
-            w.pane.widthMeters = AppWindow.widths[index]
-            w.layoutBar()
-            w.placeBar()
+            return resizeByStep(w, larger: larger)
+        case .front(let action):
+            guard let w = frontWindow() else { return false }
+            switch action {
+            case .close: windows.close(w.kind)
+            case .minimize: windows.minimize(w.kind)
+            case .larger: return resizeByStep(w, larger: true)
+            case .smaller: return resizeByStep(w, larger: false)
+            case .left: turn(w, left: true)
+            case .right: turn(w, left: false)
+            }
         case .move(let kind):
             guard let w = windows.window(kind) else { return false }
             w.minimized = false
@@ -454,19 +459,7 @@ final class Renderer {
             // "Open the browser on the right": opened first when it isn't.
             if windows.window(kind) == nil, kind != .home { windows.close(.home); launch(kind) }
             guard let w = windows.window(kind) else { return false }
-            w.minimized = false
-            // Round the user by 40 degrees from where it hangs, at the same distance and height.
-            let head = lastHead.columns.3.xyz
-            var to = w.pane.centre - head
-            let height = to.y
-            to.y = 0
-            let distance = max(simd_length(to), 0.8)
-            let yaw = atan2(to.x, -to.z) + (left ? -0.7 : 0.7)
-            let forward = SIMD3<Float>(sin(yaw), 0, -cos(yaw))
-            w.pane.centre = head + forward * distance + SIMD3(0, height, 0)
-            w.pane.right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
-            w.pane.up = SIMD3(0, 1, 0)
-            w.placeBar()
+            turn(w, left: left)
         case .recentre:
             windows.rearrange(head: lastHead)
             recentre()
@@ -640,6 +633,46 @@ final class Renderer {
             }
             log("[Home] The browser had no tab for \(site.rawValue)")
         }
+    }
+
+    /// The next size in the window's steps, or the size that fits the step's width.
+    private func resizeByStep(_ w: AppWindow, larger: Bool) -> Bool {
+        let steps = AppWindow.widths
+        // From the window's real width (it may be anything after a resize by hand) to the next step.
+        let width = w.pane.widthMeters
+        let target = larger ? steps.first(where: { $0 > width + 0.05 }) : steps.last(where: { $0 < width - 0.05 })
+        guard let new = target else { return false }
+        w.sizeIndex = steps.firstIndex(of: new) ?? w.sizeIndex
+        w.pane.widthMeters = new
+        w.layoutBar()
+        w.placeBar()
+        return true
+    }
+
+    /// Turns a window round the user by 40 degrees, at the same distance and height.
+    private func turn(_ w: AppWindow, left: Bool) {
+        w.minimized = false
+        let head = lastHead.columns.3.xyz
+        var to = w.pane.centre - head
+        let height = to.y
+        to.y = 0
+        let distance = max(simd_length(to), 0.8)
+        let yaw = atan2(to.x, -to.z) + (left ? -0.7 : 0.7)
+        let forward = SIMD3<Float>(sin(yaw), 0, -cos(yaw))
+        w.pane.centre = head + forward * distance + SIMD3(0, height, 0)
+        w.pane.right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
+        w.pane.up = SIMD3(0, 1, 0)
+        w.placeBar()
+    }
+
+    /// The window the user is looking at, else the last one opened.
+    private func frontWindow() -> AppWindow? {
+        guard let windows else { return nil }
+        let head = lastHead.columns.3.xyz
+        let forward = -lastHead.columns.2.xyz
+        let candidates = windows.visible.filter { $0.kind != .home && $0.kind != .gameControls }
+        if let looked = candidates.first(where: { $0.pane.hit(origin: head, direction: forward) != nil || $0.titleBar.pane.hit(origin: head, direction: forward) != nil }) { return looked }
+        return candidates.last
     }
 
     /// The browser opens (or comes back) and loads the address; a moment later when it was just

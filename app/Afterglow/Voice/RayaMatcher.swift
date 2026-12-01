@@ -116,21 +116,19 @@ enum RayaMatcher {
         .home: ["الرئيسيه", "القائمه", "home", "menu", "startseite", "hauptmenu", "menu"],
     ]
 
-    private static let openWords = ["افتح", "افتحي", "شغل", "شغلي", "اعرض", "اعرضي", "open", "launch", "start", "show", "offne", "oeffne", "offnen", "starte", "zeige", "zeig"]
-    private static let closeWords = ["اغلق", "اغلقي", "سكر", "سكري", "close", "quit", "exit", "schliesse", "schliess", "schliessen"]
-    private static let minimizeWords = ["اخف", "اخفي", "خبي", "خبئ", "minimize", "minimise", "hide", "minimiere", "minimieren", "verstecke"]
-    private static let restoreWords = ["ارجع", "رجع", "رجعي", "استعد", "استعيدي", "restore", "unhide", "wiederherstellen", "zuruck"]
-    private static let largerWords = ["كبر", "كبري", "اكبر", "bigger", "larger", "enlarge", "grosser", "vergrossere", "vergrossern"]
-    private static let smallerWords = ["صغر", "صغري", "اصغر", "smaller", "shrink", "kleiner", "verkleinere", "verkleinern"]
-    private static let moveWords = ["جيب", "جيبي", "هات", "هاتي", "حرك", "حركي", "move", "bring", "hol", "hole", "bewege", "verschiebe"]
+    private static let openWords = ["افتح", "افتحي", "افتحلي", "شغل", "شغلي", "اعرض", "اعرضي", "وريني", "ورني", "ورينا", "ابدا", "ابدأ", "روح", "اذهب", "وديني", "خذني", "اطلع", "طلع", "open", "launch", "start", "show", "go", "offne", "oeffne", "offnen", "starte", "zeige", "zeig", "gehe", "geh"]
+    private static let closeWords = ["اغلق", "اغلقي", "اقفل", "اقفلي", "سكر", "سكري", "اسكر", "قفل", "انهي", "انه", "اخرج", "شيل", "شيلي", "close", "shut", "quit", "exit", "kill", "dismiss", "schliesse", "schliess", "schliessen", "beende", "beenden", "zumachen"]
+    private static let minimizeWords = ["اخف", "اخفي", "خبي", "خبئ", "نزل", "نزلي", "minimize", "minimise", "hide", "minimiere", "minimieren", "verstecke", "ausblenden", "einklappen"]
+    private static let restoreWords = ["ارجع", "رجع", "رجعي", "استعد", "استعيدي", "استرجع", "restore", "unhide", "reopen", "wiederherstellen", "zuruck"]
+    private static let largerWords = ["كبر", "كبري", "اكبر", "وسع", "وسعي", "زود", "زيد", "ضخم", "bigger", "larger", "enlarge", "increase", "grow", "expand", "grosser", "vergrossere", "vergrossern", "erweitere"]
+    private static let smallerWords = ["صغر", "صغري", "اصغر", "قلل", "قللي", "ضيق", "نقص", "smaller", "shrink", "reduce", "decrease", "kleiner", "verkleinere", "verkleinern", "verringere"]
+    private static let moveWords = ["جيب", "جيبي", "هات", "هاتي", "حرك", "حركي", "قرب", "قربي", "انقل", "انقلي", "حط", "حطي", "ضع", "ضعي", "move", "bring", "put", "place", "shift", "slide", "hol", "hole", "bewege", "verschiebe", "schiebe", "setze", "stelle", "lege"]
     private static let recentreWords = ["وسط", "وسطي", "رتب", "رتبي", "recenter", "recentre", "center", "centre", "zentriere", "zentrieren", "ausrichten"]
     private static let onWords = ["شغل", "شغلي", "اظهر", "اظهري", "فعل", "فعلي", "on", "show", "enable", "an", "ein", "einschalten", "zeige", "zeig", "aktiviere"]
     private static let offWords = ["اطفي", "اطفئ", "اطفئي", "وقف", "وقفي", "اخف", "اخفي", "عطل", "عطلي", "off", "hide", "disable", "aus", "ausschalten", "verstecke", "deaktiviere"]
     private static let passthroughWords = ["الغرفه", "الكاميرا", "المحيط", "الواقع", "passthrough", "camera", "kamera", "raumansicht"]
     private static let handsWords = ["الايدي", "اليدين", "ايدي", "يدي", "hands", "hande"]
     private static let surfacesWords = ["الاسطح", "اسطح", "surfaces", "oberflachen", "flachen"]
-    private static let searchPrefixes = ["ابحث عن", "ابحثي عن", "دور علي", "دوري علي", "ابحث", "ابحثي", "دور",
-                                         "search for", "search", "look up", "google", "suche nach", "such nach", "suche", "such"]
     private static let homeAlone = ["الرئيسيه", "الشاشه الرئيسيه", "home", "go home", "startseite"]
     private static let leftWords = ["يسار", "اليسار", "شمال", "الشمال", "left", "links"]
     private static let rightWords = ["يمين", "اليمين", "right", "rechts"]
@@ -154,6 +152,61 @@ enum RayaMatcher {
         return words.contains { normalized.contains($0) }
     }
 
+    /// A verb as Arabic speakers join it: with "و" (and) before it, or an object ending after it
+    /// ("اغلقها", "اقفله", "وابحث", "افتحلي"). The plain word and those forms are all tried.
+    private static func verbForms(_ word: String) -> [String] {
+        var forms = [word]
+        var base = word
+        if base.hasPrefix("و"), base.count > 3 {
+            base = String(base.dropFirst())
+            forms.append(base)
+        }
+        for suffix in ["ها", "هم", "لي", "لنا", "ني", "ه", "ك"] where base.count >= suffix.count + 3 && base.hasSuffix(suffix) {
+            forms.append(String(base.dropLast(suffix.count)))
+        }
+        return forms
+    }
+
+    private static func hasVerb(_ words: [String], _ list: [String]) -> Bool {
+        let set = Set(list.map(normalize))
+        return words.contains { word in verbForms(word).contains { set.contains($0) } }
+    }
+
+    /// Words that mean "the window in front of me" when no app is named.
+    private static let frontWords = ["النافذه", "نافذه", "الشباك", "الاطار", "اطار", "الصفحه", "هذه", "هذي", "هذا", "window", "fenster", "this", "it", "diese", "dieses", "das"]
+    private static let googleWords = ["جوجل", "الجوجل", "قوقل", "غوغل", "جوغل", "google"]
+    private static let searchVerbs = ["ابحث", "ابحثي", "دور", "دوري", "فتش", "فتشي", "بحث", "search", "find", "suche", "such", "suchen", "finde"]
+    /// Words that may stand before the search verb in "open the browser and search for …".
+    private static let searchPreface = ["و", "ثم", "في", "على", "ال", "لي", "لو", "سمحت", "please", "bitte", "the", "den", "die", "das", "der", "and", "und", "then", "dann", "a", "an", "to", "zu"]
+    private static let searchFillers = ["لي", "لنا", "عن", "عنا", "على", "about", "for", "up", "nach", "uber", "fur", "the"]
+    private static let searchPrepositions = ["في", "على", "ب", "عبر", "in", "on", "at", "bei", "auf", "with", "using", "via", "mit", "using"]
+
+    /// "Search for …", also after "open Google and": the query, and Google's name taken out of it.
+    /// nil when the sentence holds something else (Gemini decides), .openURL for "open Google".
+    private static func searchCommand(_ words: [String]) -> RayaCommand? {
+        guard let i = words.firstIndex(where: { w in verbForms(w).contains { searchVerbs.map(normalize).contains($0) } || (w == "look") }) else { return nil }
+        let preface = Array(words[..<i])
+        let allowed = Set((searchPreface + openWords + googleWords + kindWords[.browser]!).map(normalize))
+        guard preface.allSatisfy({ w in allowed.contains(w) || verbForms(w).contains { allowed.contains($0) } }) else { return nil }
+        var rest = Array(words[(i + 1)...])
+        let mentionsGoogle = preface.contains { googleWords.map(normalize).contains($0) } || rest.contains { googleWords.map(normalize).contains($0) } || words[i] == "google"
+        // Google's name, and the little word before it ("في جوجل"), are not part of the query.
+        var cleaned: [String] = []
+        for w in rest {
+            if googleWords.map(normalize).contains(w) {
+                if let last = cleaned.last, searchPrepositions.contains(last) { cleaned.removeLast() }
+                continue
+            }
+            cleaned.append(w)
+        }
+        rest = cleaned
+        while let first = rest.first, searchFillers.contains(first) { rest.removeFirst() }
+        if rest.last == "في" || rest.last == "in" { rest.removeLast() }
+        let query = rest.joined(separator: " ")
+        if query.isEmpty { return mentionsGoogle ? RayaCommand.safeURL("https://www.google.com").map { .openURL($0) } : nil }
+        return RayaCommand.safeQuery(query).map { .search($0) }
+    }
+
     // MARK: Matching
 
     /// A command when the words leave no doubt; nil sends the text to Gemini.
@@ -162,18 +215,16 @@ enum RayaMatcher {
         guard !n.isEmpty else { return nil }
         let words = n.split(separator: " ").map(String.init)
 
-        // Two actions in one sentence ("open the browser and search for …") go to Gemini whole,
-        // so the second half is not lost (the first phone round, 2026-11-30).
-        let verbLists = [openWords, closeWords, minimizeWords, restoreWords, largerWords, smallerWords, moveWords, searchPrefixes]
-        let verbs = Set(verbLists.flatMap { $0 }.filter { !$0.contains(" ") }.map(normalize))
-        let verbCount = words.filter { w in verbs.contains(w) || (w.hasPrefix("و") && verbs.contains(String(w.dropFirst()))) }.count
-        if verbCount >= 2 || (words.count > 2 && words.dropFirst().contains { andWords.contains($0) }) { return nil }
+        // "Search for …", alone or after "open the browser and" / "open Google and": here, at once.
+        if let search = searchCommand(words) { return search }
+        // "Open Google" alone.
+        if has(words, googleWords), hasVerb(words, openWords), words.count <= 3, let google = RayaCommand.safeURL("https://www.google.com") { return .openURL(google) }
 
-        // "Search for …": everything after the prefix is the query.
-        for prefix in searchPrefixes.map(normalize) where n == prefix || n.hasPrefix(prefix + " ") {
-            let query = String(n.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
-            return RayaCommand.safeQuery(query).map { .search($0) }
-        }
+        // Two other actions in one sentence ("close the browser and open music") go to Gemini
+        // whole, so the second half is not lost (the first phone round, 2026-11-30).
+        let verbLists = [openWords, closeWords, minimizeWords, restoreWords, largerWords, smallerWords, moveWords]
+        let verbCount = words.filter { w in verbLists.contains { hasVerb([w], $0) } }.count
+        if verbCount >= 2 || (words.count > 2 && words.dropFirst().contains { andWords.contains($0) }) { return nil }
 
         // The time, the date and the weather where Raya is set.
         let hasPlace = words.contains { placeMarkers.contains($0) }
@@ -204,23 +255,36 @@ enum RayaMatcher {
         }
 
         // An address said outright: "open youtube.com".
-        if has(words, openWords), let address = words.first(where: { $0.contains(".") && $0.count > 3 }), let url = RayaCommand.safeURL(address) {
+        if hasVerb(words, openWords), let address = words.first(where: { $0.contains(".") && $0.count > 3 }), let url = RayaCommand.safeURL(address) {
             return .openURL(url)
+        }
+
+        // No app named: the window in front ("close the window", "اقفل", "سكر", "كبرها").
+        if kinds.isEmpty {
+            let aboutIt = has(words, frontWords) || words.count <= 2
+            guard aboutIt else { return nil }
+            if hasVerb(words, closeWords) { return .front(.close) }
+            if hasVerb(words, minimizeWords) { return .front(.minimize) }
+            if hasVerb(words, largerWords) { return .front(.larger) }
+            if hasVerb(words, smallerWords) { return .front(.smaller) }
+            if has(words, leftWords), words.count <= 5 { return .front(.left) }
+            if has(words, rightWords), words.count <= 5 { return .front(.right) }
+            return nil
         }
 
         // One verb and one window, or Gemini decides.
         guard kinds.count == 1, let kind = kinds.first else { return nil }
-        if has(words, closeWords) { return .close(kind) }
-        if has(words, minimizeWords) { return .minimize(kind) }
-        if has(words, restoreWords) { return .restore(kind) }
-        if has(words, largerWords) { return .resize(kind, larger: true) }
-        if has(words, smallerWords) { return .resize(kind, larger: false) }
+        if hasVerb(words, closeWords) { return .close(kind) }
+        if hasVerb(words, minimizeWords) { return .minimize(kind) }
+        if hasVerb(words, restoreWords) { return .restore(kind) }
+        if hasVerb(words, largerWords) { return .resize(kind, larger: true) }
+        if hasVerb(words, smallerWords) { return .resize(kind, larger: false) }
         if has(words, leftWords) { return .moveSide(kind, left: true) }
         if has(words, rightWords) { return .moveSide(kind, left: false) }
-        if has(words, moveWords) { return .move(kind) }
-        if has(words, openWords) { return kind == .home ? .goHome : .open(kind) }
-        // The window's name alone: open it.
-        if words.count <= 2 { return kind == .home ? .goHome : .open(kind) }
+        if hasVerb(words, moveWords) { return .move(kind) }
+        if hasVerb(words, openWords) { return kind == .home ? .goHome : .open(kind) }
+        // The window's name with a word or two ("المتصفح لو سمحت"): open it.
+        if words.count <= 3 { return kind == .home ? .goHome : .open(kind) }
         return nil
     }
 }

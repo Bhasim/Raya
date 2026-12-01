@@ -686,6 +686,7 @@ extension RayaCommand {
         case .resize(let k, let larger): "resize \(k.rawValue) \(larger ? "larger" : "smaller")"
         case .move(let k): "move \(k.rawValue)"
         case .moveSide(let k, let left): "move \(k.rawValue) \(left ? "left" : "right")"
+        case .front(let action): "front \(action)"
         case .recentre: "recentre"
         case .goHome: "home"
         case .openURL: "open a page"

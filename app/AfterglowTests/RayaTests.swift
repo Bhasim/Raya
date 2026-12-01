@@ -85,10 +85,45 @@ final class RayaTests: XCTestCase {
         XCTAssertNil(RayaCommand.from(name: "move_window", args: ["kind": "music", "to": "up"]))
     }
 
-    func testTwoActionsGoToGeminiWhole() {
-        XCTAssertNil(RayaMatcher.match("افتح المتصفح وابحث عن قطط"))
-        XCTAssertNil(RayaMatcher.match("open the browser and search for cats"))
-        XCTAssertNil(RayaMatcher.match("öffne den Browser und suche Katzen"))
+    func testOpenAndSearchIsDoneHere() {
+        XCTAssertEqual(RayaMatcher.match("افتح المتصفح وابحث عن قطط"), .search("قطط"))
+        XCTAssertEqual(RayaMatcher.match("open the browser and search for cats"), .search("cats"))
+        XCTAssertEqual(RayaMatcher.match("öffne den Browser und suche Katzen"), .search("katzen"))
+        XCTAssertEqual(RayaMatcher.match("افتح جوجل وابحث لي في جوجل عن صور القطط"), .search("صور القطط"))
+        XCTAssertEqual(RayaMatcher.match("ابحث في جوجل عن قطط"), .search("قطط"))
+        XCTAssertEqual(RayaMatcher.match("open google and search for cats"), .search("cats"))
+        XCTAssertEqual(RayaMatcher.match("افتح جوجل"), .openURL(URL(string: "https://www.google.com")!))
+    }
+
+    func testOtherTwoActionsStillGoToGeminiWhole() {
+        XCTAssertNil(RayaMatcher.match("افتح المتصفح وكبره"))
+        XCTAssertNil(RayaMatcher.match("close the browser and open music"))
+        XCTAssertNil(RayaMatcher.match("schließe den Browser und öffne die Musik"))
+    }
+
+    func testMoreWordsForClosingAndResizing() {
+        // The owner's headset round: "أغلق النافذة" worked, "أقفل" and "سكر" did not.
+        for phrase in ["اقفل", "أقفل", "سكر", "سكّر", "اغلق النافذة", "أقفل النافذة", "سكرها", "اغلقها", "اقفله", "close the window", "close it",
+                       "schließe das Fenster", "شيل النافذة", "وسكر"] {
+            XCTAssertEqual(RayaMatcher.match(phrase), .front(.close), phrase)
+        }
+        XCTAssertEqual(RayaMatcher.match("اقفل المتصفح"), .close(.browser))
+        XCTAssertEqual(RayaMatcher.match("سكر الموسيقى"), .close(.music))
+        XCTAssertEqual(RayaMatcher.match("كبرها"), .front(.larger))
+        XCTAssertEqual(RayaMatcher.match("صغر النافذة"), .front(.smaller))
+        XCTAssertEqual(RayaMatcher.match("make it bigger"), .front(.larger))
+        XCTAssertEqual(RayaMatcher.match("حرك النافذة يسار"), .front(.left))
+        XCTAssertEqual(RayaMatcher.match("وريني الصور"), .open(.media))
+        XCTAssertEqual(RayaMatcher.match("افتحلي المتصفح"), .open(.browser))
+        XCTAssertEqual(RayaMatcher.match("حط المتصفح على اليمين"), .moveSide(.browser, left: false))
+    }
+
+    func testFrontWindowCallsFromGemini() {
+        XCTAssertEqual(RayaCommand.from(name: "close_window", args: ["kind": "current"]), .front(.close))
+        XCTAssertEqual(RayaCommand.from(name: "resize_window", args: ["kind": "current", "direction": "smaller"]), .front(.smaller))
+        XCTAssertEqual(RayaCommand.from(name: "move_window", args: ["kind": "current", "to": "left"]), .front(.left))
+        XCTAssertNil(RayaCommand.from(name: "move_window", args: ["kind": "current"]))
+        XCTAssertNil(RayaCommand.from(name: "open_window", args: ["kind": "current"]))
     }
 
     func testTimeDateWeatherAndSites() {
@@ -178,7 +213,7 @@ final class RayaTests: XCTestCase {
 
     func testTheSearchAddressIsEscaped() {
         let url = RayaCommand.searchURL("cats & dogs")
-        XCTAssertEqual(url?.host, "duckduckgo.com")
+        XCTAssertEqual(url?.host, "www.google.com")
         XCTAssertEqual(URLComponents(url: url!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value, "cats & dogs")
     }
 
@@ -246,7 +281,8 @@ final class RayaTests: XCTestCase {
     func testEveryCommandHasASpokenConfirmationInEveryLanguage() {
         let commands: [RayaCommand] = [.open(.browser), .close(.music), .minimize(.media), .restore(.files), .resize(.games, larger: true),
                                        .move(.places), .recentre, .goHome, .openURL(URL(string: "https://a.com")!), .search("x"),
-                                       .passthrough(nil), .hands(false), .surfaces(true), .openSite(.tiktok), .moveSide(.games, left: true)]
+                                       .passthrough(nil), .hands(false), .surfaces(true), .openSite(.tiktok), .moveSide(.games, left: true),
+                                       .front(.close), .front(.minimize), .front(.larger), .front(.smaller), .front(.left), .front(.right)]
         for language in RayaLanguage.allCases {
             for command in commands { XCTAssertFalse(RayaPhrases.done(command, language).isEmpty) }
             XCTAssertFalse(RayaPhrases.sample(language).isEmpty)

@@ -69,7 +69,7 @@ struct GeminiClient: Sendable {
         The user speaks \(language.englishName). Turn the request into calls of the provided functions. \
         Window kinds: browser, media (photos and videos), files, games, places (environments), settings, music, home. \
         For WhatsApp, Instagram, YouTube, TikTok or Facebook call open_site. For another website the user names, call open_url \
-        with its https address. To find something on the web, call search_web. For the time, the date or the weather, call \
+        with its https address. To find something on the web, call search_web (it searches Google). For the time, the date or the weather, call \
         tell_time, tell_date or get_weather (with the city when one is named). Several functions may be called for one \
         request, in order. If the user asks a general question that no function answers, do not call a function: answer it \
         in \(language.englishName) in at most two short spoken sentences, without lists or markdown.
@@ -78,6 +78,9 @@ struct GeminiClient: Sendable {
 
     static func functionDeclarations() -> [[String: Any]] {
         let kind: [String: Any] = ["type": "string", "enum": RayaCommand.kinds.map(\.rawValue), "description": "Which window"]
+        // For close, minimize, resize and move, "current" is the window in front of the user.
+        let kindOrCurrent: [String: Any] = ["type": "string", "enum": RayaCommand.kinds.map(\.rawValue) + ["current"],
+                                            "description": "Which window; \"current\" when the user names none (\"this window\", \"it\")"]
         let onOff: [String: Any] = ["type": "boolean", "description": "true to turn on, false to turn off; leave out to toggle"]
         func fn(_ name: String, _ description: String, _ properties: [String: Any] = [:], required: [String] = []) -> [String: Any] {
             var d: [String: Any] = ["name": name, "description": description]
@@ -88,13 +91,13 @@ struct GeminiClient: Sendable {
         }
         return [
             fn("open_window", "Open an app window, or bring it back if it is open", ["kind": kind], required: ["kind"]),
-            fn("close_window", "Close an app window", ["kind": kind], required: ["kind"]),
-            fn("minimize_window", "Minimize a window to the dock", ["kind": kind], required: ["kind"]),
+            fn("close_window", "Close an app window", ["kind": kindOrCurrent], required: ["kind"]),
+            fn("minimize_window", "Minimize a window to the dock", ["kind": kindOrCurrent], required: ["kind"]),
             fn("restore_window", "Restore a minimized window", ["kind": kind], required: ["kind"]),
             fn("resize_window", "Make a window larger or smaller",
-               ["kind": kind, "direction": ["type": "string", "enum": ["larger", "smaller"]]], required: ["kind", "direction"]),
+               ["kind": kindOrCurrent, "direction": ["type": "string", "enum": ["larger", "smaller"]]], required: ["kind", "direction"]),
             fn("move_window", "Move a window in front of the user, or turn it to their left or right",
-               ["kind": kind, "to": ["type": "string", "enum": ["front", "left", "right"]]], required: ["kind"]),
+               ["kind": kindOrCurrent, "to": ["type": "string", "enum": ["front", "left", "right"]]], required: ["kind"]),
             fn("recentre", "Re-arrange all windows in front of the user"),
             fn("go_home", "Show the home menu with all apps"),
             fn("open_url", "Open a web page in the browser", ["url": ["type": "string", "description": "An https address"]], required: ["url"]),
