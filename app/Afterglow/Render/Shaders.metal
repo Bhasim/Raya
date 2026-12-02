@@ -455,8 +455,22 @@ vertex OverlayOut overlayVertex(uint vid [[vertex_id]], ushort amp [[amplificati
     return out;
 }
 
+// uv.y 4..5: a soft round dot (uv.x and uv.y - 4 across it); uv.y 2: a ribbon soft at its edges
+// (uv.x across it); both premultiplied, for the glass glow and the hands (this fork). Otherwise
+// the plain colour, as before.
 fragment float4 overlayFragment(OverlayOut in [[stage_in]]) {
-    return in.color;
+    float a;
+    if (in.uv.y >= 3.5) {
+        float r = length(float2(in.uv.x, in.uv.y - 4.0) * 2.0 - 1.0);
+        a = in.color.a * (1.0 - smoothstep(0.5, 1.0, r));
+    } else if (in.uv.y >= 1.5) {
+        float d = abs(in.uv.x * 2.0 - 1.0);
+        a = in.color.a * (1.0 - smoothstep(0.3, 1.0, d));
+    } else {
+        return in.color;
+    }
+    if (a < 0.004) discard_fragment();
+    return float4(in.color.rgb * a, a);
 }
 
 // ---- Detected surfaces (the room) ----------------------------------------------------------

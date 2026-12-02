@@ -554,7 +554,7 @@ final class Renderer {
         return windows.visible.min { simd_distance($0.pane.centre, ahead) < simd_distance($1.pane.centre, ahead) }
     }
 
-    /// Moving a window: a pinch kept still on it for 0.7 s grabs it (it glows blue) and it follows
+    /// Moving a window: a pinch kept still on it for 0.7 s grabs it (a glass rim lights up) and it follows
     /// the hand, turning round the user, until the pinch is let go; in the phone view two fingers
     /// dragging on the screen move the window at its centre (this fork, owner 2026-11-30).
     private func moveWithHands(windows: WindowManager, tracked: [TrackedHandState], origin: SIMD3<Float>, direction: SIMD3<Float>,
@@ -605,22 +605,56 @@ final class Renderer {
             w.placeBar()
         }
         if result.swallowSelect { select = false }
-        // The glow: a blue frame round the window (or the picture), filling in while the pinch is held.
+        // The glass rim round the window (or the picture), brightening while the pinch is held.
         var width = w.pane.widthMeters, height = w.pane.heightMeters
         if w.kind == .media || w.kind == .files, let media, media.screen == .viewing, !media.isProjected {
             let size = media.flatSize()
             width = size.width
             height = size.height
         }
-        let margin: Float = 0.025
+        addGlassRim(centre: w.pane.centre, right: w.pane.right, up: w.pane.up, width: width, height: height,
+                    strength: Float(0.35 + 0.65 * result.holdProgress), time: time, eye: origin)
+    }
+
+    /// The grab's "liquid glass" (the owner's choice, 2026-12-02): a thin bright rim with rounded
+    /// corners, a faint halo outside it and a light sweeping round it, instead of a thick blue frame.
+    private func addGlassRim(centre c: SIMD3<Float>, right r: SIMD3<Float>, up u: SIMD3<Float>, width: Float, height: Float,
+                             strength: Float, time: Double, eye: SIMD3<Float>) {
+        let margin: Float = 0.012
         let hw = width / 2 + margin, hh = height / 2 + margin
-        let c = w.pane.centre, r = w.pane.right, u = w.pane.up
-        let corners = [c - r * hw + u * hh, c + r * hw + u * hh, c + r * hw - u * hh, c - r * hw - u * hh]
-        let alpha = 0.3 + 0.65 * result.holdProgress
-        for i in 0..<4 {
-            let a = corners[i], b = corners[(i + 1) % 4]
-            overlay.addBone(a, b, width: 0.07, eye: origin, color: SIMD4(0.2, 0.6, 1.0, alpha * 0.3))
-            overlay.addBone(a, b, width: 0.022, eye: origin, color: SIMD4(0.35, 0.75, 1.0, alpha))
+        let radius = min(0.045, min(hw, hh) * 0.3)
+        // The rounded rectangle, corner by corner, then cut into short pieces so the sweep is smooth.
+        var corners: [SIMD3<Float>] = []
+        let signs: [(Float, Float)] = [(1, 1), (-1, 1), (-1, -1), (1, -1)]
+        for (k, s) in signs.enumerated() {
+            let cc = c + r * (s.0 * (hw - radius)) + u * (s.1 * (hh - radius))
+            for step in 0...4 {
+                let angle = Float(k) * .pi / 2 + Float(step) * .pi / 8
+                corners.append(cc + r * (radius * cos(angle)) + u * (radius * sin(angle)))
+            }
+        }
+        var ring: [SIMD3<Float>] = []
+        for i in 0..<corners.count {
+            let a = corners[i], b = corners[(i + 1) % corners.count]
+            let pieces = max(1, Int((simd_length(b - a) / 0.04).rounded(.up)))
+            for p in 0..<pieces { ring.append(a + (b - a) * (Float(p) / Float(pieces))) }
+        }
+        var lengths: [Float] = [0]
+        for i in 0..<ring.count { lengths.append(lengths[i] + simd_length(ring[(i + 1) % ring.count] - ring[i])) }
+        let total = lengths[ring.count]
+        guard total > 0 else { return }
+        let sweep = Float((time * 0.35).truncatingRemainder(dividingBy: 1)) * total
+        let reach = total * 0.12
+        for i in 0..<ring.count {
+            let a = ring[i], b = ring[(i + 1) % ring.count]
+            overlay.addSoftBone(a, b, width: 0.05, eye: eye, color: SIMD4(0.78, 0.86, 1.0, 0.10 * strength))
+            overlay.addSoftBone(a, b, width: 0.011, eye: eye, color: SIMD4(0.92, 0.96, 1.0, 0.55 * strength))
+            let mid = (lengths[i] + lengths[i + 1]) / 2
+            let gap = abs(mid - sweep)
+            let light = max(0, 1 - min(gap, total - gap) / reach)
+            if light > 0 {
+                overlay.addSoftBone(a, b, width: 0.02, eye: eye, color: SIMD4(1, 1, 1, 0.6 * light * light * strength))
+            }
         }
     }
 

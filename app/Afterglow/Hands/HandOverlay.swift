@@ -29,6 +29,33 @@ struct HandOverlay {
                      OverlayVertex(position: p0, color: color), OverlayVertex(position: p2, color: color), OverlayVertex(position: p3, color: color)]
     }
 
+    /// A ribbon like addBone whose edges fade out (the overlay shader's soft mode, uv.y 2).
+    mutating func addSoftBone(_ a: SIMD3<Float>, _ b: SIMD3<Float>, width: Float, eye: SIMD3<Float>, color: SIMD4<Float>) {
+        let along = b - a
+        let toEye = eye - (a + b) / 2
+        var side = simd_cross(along, toEye)
+        let length = simd_length(side)
+        if length < 1e-6 { return }
+        side = side / length * (width / 2)
+        let p0 = a - side, p1 = a + side, p2 = b + side, p3 = b - side
+        let u0 = SIMD2<Float>(0, 2), u1 = SIMD2<Float>(1, 2)
+        vertices += [OverlayVertex(position: p0, color: color, uv: u0), OverlayVertex(position: p1, color: color, uv: u1), OverlayVertex(position: p2, color: color, uv: u1),
+                     OverlayVertex(position: p0, color: color, uv: u0), OverlayVertex(position: p2, color: color, uv: u1), OverlayVertex(position: p3, color: color, uv: u0)]
+    }
+
+    /// A soft round dot `size` metres across at p, facing `eye` (the shader's dot mode, uv.y 4..5).
+    mutating func addDot(_ p: SIMD3<Float>, size: Float, eye: SIMD3<Float>, color: SIMD4<Float>) {
+        let n = simd_normalize(eye - p)
+        var up = SIMD3<Float>(0, 1, 0)
+        if abs(simd_dot(n, up)) > 0.99 { up = SIMD3(1, 0, 0) }
+        let right = simd_normalize(simd_cross(up, n)) * (size / 2)
+        let upv = simd_normalize(simd_cross(n, right)) * (size / 2)
+        let p0 = p - right - upv, p1 = p + right - upv, p2 = p + right + upv, p3 = p - right + upv
+        let u0 = SIMD2<Float>(0, 4), u1 = SIMD2<Float>(1, 4), u2 = SIMD2<Float>(1, 5), u3 = SIMD2<Float>(0, 5)
+        vertices += [OverlayVertex(position: p0, color: color, uv: u0), OverlayVertex(position: p1, color: color, uv: u1), OverlayVertex(position: p2, color: color, uv: u2),
+                     OverlayVertex(position: p0, color: color, uv: u0), OverlayVertex(position: p2, color: color, uv: u2), OverlayVertex(position: p3, color: color, uv: u3)]
+    }
+
     /// A square of `size` metres at p, facing `eye`.
     mutating func addSquare(_ p: SIMD3<Float>, size: Float, eye: SIMD3<Float>, color: SIMD4<Float>) {
         let n = simd_normalize(eye - p)

@@ -69,7 +69,7 @@ final class AppWindow {
         b.append(.init(id: "close", rect: CGRect(x: 0.02, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Close"), icon: "xmark", style: .round, light: 1))
         b.append(.init(id: "minimize", rect: CGRect(x: 0.105, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Minimize"), icon: "minus", style: .round, light: 2))
         b.append(.init(id: "larger", rect: CGRect(x: 0.19, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Size"), icon: "arrow.up.left.and.arrow.down.right", style: .round, light: 3))
-        b.append(.init(id: "title", rect: CGRect(x: 0.29, y: 0.03, width: 0.58, height: 0.72), label: kind.title, wide: true, icon: "line.3.horizontal", style: .pill, accent: moving || grabbed))
+        b.append(.init(id: "title", rect: CGRect(x: 0.29, y: 0.03, width: 0.58, height: 0.72), label: kind.title, wide: true, icon: "line.3.horizontal", style: .pill, accent: moving))
         b.append(.init(id: "move", rect: CGRect(x: 0.89, y: 0.03, width: 0.095, height: 0.72), label: String(localized: "Move"), icon: moving ? "mappin.and.ellipse" : "arrow.up.and.down.and.arrow.left.and.right", style: .round, accent: moving))
         titleBar.set(buttons: b, version: "bar|\(kind.rawValue)|\(moving)|\(grabbed)|\(sizeIndex)")
     }
