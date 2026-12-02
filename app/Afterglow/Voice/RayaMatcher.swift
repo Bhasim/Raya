@@ -50,7 +50,8 @@ enum RayaMatcher {
     ]
 
     /// Words handed to speech recognition so it expects her name.
-    static let contextualStrings = ["رايا", "راية", "يا رايا", "يا راية", "Raya", "Hey Raya"]
+    static let contextualStrings = ["رايا", "راية", "يا رايا", "يا راية", "Raya", "Hey Raya",
+                                     "اقفلي", "سكري", "جيميني", "شات جي بي تي", "Gemini", "ChatGPT"]
 
     /// Her name as recognition may near-miss it after "يا" / "hey": one letter off "رايا".
     private static let nameForms = ["رايا", "رايه", "ريا", "raya"]
@@ -117,7 +118,9 @@ enum RayaMatcher {
     ]
 
     private static let openWords = ["افتح", "افتحي", "افتحلي", "شغل", "شغلي", "اعرض", "اعرضي", "وريني", "ورني", "ورينا", "ابدا", "ابدأ", "روح", "اذهب", "وديني", "خذني", "اطلع", "طلع", "open", "launch", "start", "show", "go", "offne", "oeffne", "offnen", "starte", "zeige", "zeig", "gehe", "geh"]
-    private static let closeWords = ["اغلق", "اغلقي", "اقفل", "اقفلي", "سكر", "سكري", "اسكر", "قفل", "انهي", "انه", "اخرج", "شيل", "شيلي", "close", "shut", "quit", "exit", "kill", "dismiss", "schliesse", "schliess", "schliessen", "beende", "beenden", "zumachen"]
+    private static let closeWords = ["اغلق", "اغلقي", "اقفل", "اقفلي", "سكر", "سكري", "اسكر", "قفل", "قفلي",
+                                            // ق said as a hard g (Sudan, the Gulf) and written with ك, ج or غ (the fifth phone round, 2026-12-02)
+                                            "اكفل", "اكفلي", "كفل", "كفلي", "اجفل", "اجفلي", "اغفل", "اغفلي", "اقفلو", "اكفلو", "انهي", "انه", "اخرج", "شيل", "شيلي", "close", "shut", "quit", "exit", "kill", "dismiss", "schliesse", "schliess", "schliessen", "beende", "beenden", "zumachen"]
     private static let minimizeWords = ["اخف", "اخفي", "خبي", "خبئ", "نزل", "نزلي", "minimize", "minimise", "hide", "minimiere", "minimieren", "verstecke", "ausblenden", "einklappen"]
     private static let restoreWords = ["ارجع", "رجع", "رجعي", "استعد", "استعيدي", "استرجع", "restore", "unhide", "reopen", "wiederherstellen", "zuruck"]
     private static let largerWords = ["كبر", "كبري", "اكبر", "وسع", "وسعي", "زود", "زيد", "ضخم", "bigger", "larger", "enlarge", "increase", "grow", "expand", "grosser", "vergrossere", "vergrossern", "erweitere"]
@@ -175,7 +178,7 @@ enum RayaMatcher {
     /// How speech recognition writes the two assistants' names (normalised when compared).
     private static let assistantNames: [RayaAssistant: [String]] = [
         .chatgpt: ["شات جي بي تي", "تشات جي بي تي", "شات جيبيتي", "شات جي بي", "جي بي تي", "شات جبتي", "chatgpt", "chat gpt", "gpt"],
-        .gemini: ["جيميني", "الجيميني", "جيمناي", "جمناي", "جميناي", "جيمني", "جمني", "جيمنيا", "gemini"],
+        .gemini: ["جيميني", "الجيميني", "جيمناي", "جمناي", "جميناي", "جيمني", "جمني", "جيمنيا", "جيميناي", "الجيميناي", "الجمناي", "جميني", "الجميني", "جيمي ناي", "جيمي ني", "gemini"],
     ]
 
     /// The assistant a sentence names, if one.

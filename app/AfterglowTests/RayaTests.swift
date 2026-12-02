@@ -99,6 +99,8 @@ final class RayaTests: XCTestCase {
         XCTAssertEqual(RayaMatcher.match("شغلي شات جي بي تي"), .startAssistant(.chatgpt))
         XCTAssertEqual(RayaMatcher.match("افتح ChatGPT"), .startAssistant(.chatgpt))
         XCTAssertEqual(RayaMatcher.match("كلمي جيميني"), .startAssistant(.gemini))
+        XCTAssertEqual(RayaMatcher.match("افتحي الجيميناي"), .startAssistant(.gemini))
+        XCTAssertEqual(RayaMatcher.match("جيمي ناي"), .startAssistant(.gemini))
         XCTAssertEqual(RayaMatcher.match("talk to Gemini"), .startAssistant(.gemini))
         XCTAssertEqual(RayaMatcher.match("starte Gemini"), .startAssistant(.gemini))
         // A search that mentions one stays a search.
@@ -128,6 +130,9 @@ final class RayaTests: XCTestCase {
             XCTAssertEqual(RayaMatcher.match(phrase), .front(.close), phrase)
         }
         XCTAssertEqual(RayaMatcher.match("اقفل المتصفح"), .close(.browser))
+        // ق as a hard g, as recognition writes it (the fifth phone round).
+        XCTAssertEqual(RayaMatcher.match("اكفلي المتصفح"), .close(.browser))
+        XCTAssertEqual(RayaMatcher.match("اجفل الموسيقى"), .close(.music))
         XCTAssertEqual(RayaMatcher.match("سكر الموسيقى"), .close(.music))
         XCTAssertEqual(RayaMatcher.match("كبرها"), .front(.larger))
         XCTAssertEqual(RayaMatcher.match("صغر النافذة"), .front(.smaller))
