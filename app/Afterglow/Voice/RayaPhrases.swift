@@ -61,6 +61,7 @@ enum RayaPhrases {
             case .hands(let on): return on == false ? "أخفيت اليدين" : "بدّلت عرض اليدين"
             case .surfaces(let on): return on == false ? "أخفيت الأسطح" : "بدّلت عرض الأسطح"
             case .openSite(let site): return "فتحت " + site.name
+            case .startAssistant(let a): return "أشغّل " + a.name
             case .time, .date, .weather: return ""
             }
         case .german:
@@ -89,6 +90,7 @@ enum RayaPhrases {
             case .hands: return "Hände umgeschaltet"
             case .surfaces: return "Oberflächen umgeschaltet"
             case .openSite(let site): return "Ich öffne " + site.name
+            case .startAssistant(let a): return "Ich starte " + a.name
             case .time, .date, .weather: return ""
             }
         case .english:
@@ -117,6 +119,7 @@ enum RayaPhrases {
             case .hands: return "Switched the hands"
             case .surfaces: return "Switched the surfaces"
             case .openSite(let site): return "Opening " + site.name
+            case .startAssistant(let a): return "Starting " + a.name
             case .time, .date, .weather: return ""
             }
         }

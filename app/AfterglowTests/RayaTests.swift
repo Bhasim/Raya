@@ -95,6 +95,26 @@ final class RayaTests: XCTestCase {
         XCTAssertEqual(RayaMatcher.match("افتح جوجل"), .openURL(URL(string: "https://www.google.com")!))
     }
 
+    func testTheAssistantsAreStartedByName() {
+        XCTAssertEqual(RayaMatcher.match("شغلي شات جي بي تي"), .startAssistant(.chatgpt))
+        XCTAssertEqual(RayaMatcher.match("افتح ChatGPT"), .startAssistant(.chatgpt))
+        XCTAssertEqual(RayaMatcher.match("كلمي جيميني"), .startAssistant(.gemini))
+        XCTAssertEqual(RayaMatcher.match("talk to Gemini"), .startAssistant(.gemini))
+        XCTAssertEqual(RayaMatcher.match("starte Gemini"), .startAssistant(.gemini))
+        // A search that mentions one stays a search.
+        XCTAssertEqual(RayaMatcher.match("ابحث في جوجل عن جيميني"), .search("جيميني"))
+    }
+
+    func testTheReturnPassAndTheShortcutAddress() {
+        XCTAssertTrue(RayaAssistantPass.isValid(armedAt: 100, now: 150))
+        XCTAssertFalse(RayaAssistantPass.isValid(armedAt: 100, now: 100 + RayaAssistantPass.validSeconds + 1))
+        XCTAssertFalse(RayaAssistantPass.isValid(armedAt: 0, now: 50))
+        XCTAssertFalse(RayaAssistantPass.isValid(armedAt: 200, now: 100))
+        XCTAssertEqual(RayaAssistant.runURL(shortcut: "ChatGPT Voice")?.absoluteString, "shortcuts://run-shortcut?name=ChatGPT%20Voice")
+        XCTAssertEqual(RayaAssistant.runURL(shortcut: "جيميني")?.scheme, "shortcuts")
+        XCTAssertNil(RayaAssistant.runURL(shortcut: "  "))
+    }
+
     func testOtherTwoActionsStillGoToGeminiWhole() {
         XCTAssertNil(RayaMatcher.match("افتح المتصفح وكبره"))
         XCTAssertNil(RayaMatcher.match("close the browser and open music"))
@@ -282,7 +302,8 @@ final class RayaTests: XCTestCase {
         let commands: [RayaCommand] = [.open(.browser), .close(.music), .minimize(.media), .restore(.files), .resize(.games, larger: true),
                                        .move(.places), .recentre, .goHome, .openURL(URL(string: "https://a.com")!), .search("x"),
                                        .passthrough(nil), .hands(false), .surfaces(true), .openSite(.tiktok), .moveSide(.games, left: true),
-                                       .front(.close), .front(.minimize), .front(.larger), .front(.smaller), .front(.left), .front(.right)]
+                                       .front(.close), .front(.minimize), .front(.larger), .front(.smaller), .front(.left), .front(.right),
+                                       .startAssistant(.chatgpt), .startAssistant(.gemini)]
         for language in RayaLanguage.allCases {
             for command in commands { XCTAssertFalse(RayaPhrases.done(command, language).isEmpty) }
             XCTAssertFalse(RayaPhrases.sample(language).isEmpty)

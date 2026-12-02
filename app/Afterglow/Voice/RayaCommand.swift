@@ -106,6 +106,8 @@ enum RayaCommand: Equatable, Sendable {
     case openSite(RayaSite)
     /// The window in front of the user: the one looked at, else the last opened.
     case front(RayaFrontAction)
+    /// ChatGPT's or Gemini's own voice conversation, started through the user's Shortcut.
+    case startAssistant(RayaAssistant)
     /// Answered by Raya herself: the time and date on the phone, the weather from Open-Meteo.
     case time
     case date

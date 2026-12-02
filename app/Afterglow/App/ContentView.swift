@@ -17,6 +17,8 @@ struct ContentView: View {
     @AppStorage("raya.voiceSource") private var voiceSource = "phone"
     @AppStorage("raya.geminiVoice") private var geminiVoice = GeminiSpeech.defaultVoice
     @State private var voiceRevision = 0
+    @State private var shortcutFor: RayaAssistant?
+    @State private var shortcutText = ""
 
     private var rayaLanguage: RayaLanguage { RayaLanguage(rawValue: settings.rayaLanguage) ?? .arabic }
 
@@ -58,6 +60,21 @@ struct ContentView: View {
             } message: {
                 Text("Weather data by Open-Meteo.com, place names from GeoNames.")
             }
+            .alert("Shortcut name", isPresented: Binding(get: { shortcutFor != nil }, set: { if !$0 { shortcutFor = nil } })) {
+                TextField(shortcutFor?.defaultShortcut ?? "", text: $shortcutText)
+                    .autocorrectionDisabled()
+                Button("Save") {
+                    if let assistant = shortcutFor {
+                        let name = shortcutText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if name.isEmpty { UserDefaults.standard.removeObject(forKey: assistant.settingsKey) }
+                        else { UserDefaults.standard.set(String(name.prefix(100)), forKey: assistant.settingsKey) }
+                    }
+                    shortcutFor = nil
+                }
+                Button("Cancel", role: .cancel) { shortcutFor = nil }
+            } message: {
+                Text("The exact name of your shortcut in the Shortcuts app.")
+            }
             .alert("Gemini model", isPresented: $editingModel) {
                 TextField(GeminiClient.defaultModel, text: $modelText)
                     .textInputAutocapitalization(.never)
@@ -98,6 +115,8 @@ struct ContentView: View {
                     ForEach(GeminiSpeech.voices) { Text(verbatim: $0.name + " · " + $0.style).tag($0.name) }
                 }
                 Button("Hear the voice") { model.renderer?.raya?.preview() }
+                Button("ChatGPT shortcut…") { shortcutText = RayaAssistant.chatgpt.shortcutName; shortcutFor = .chatgpt }
+                Button("Gemini shortcut…") { shortcutText = RayaAssistant.gemini.shortcutName; shortcutFor = .gemini }
                 Button("Gemini API key…") { keyText = ""; editingKey = true }
                 Button("Raya's weather city…") {
                     cityText = UserDefaults.standard.string(forKey: "raya.city") ?? ""

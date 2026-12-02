@@ -687,6 +687,7 @@ extension RayaCommand {
         case .move(let k): "move \(k.rawValue)"
         case .moveSide(let k, let left): "move \(k.rawValue) \(left ? "left" : "right")"
         case .front(let action): "front \(action)"
+        case .startAssistant(let a): "assistant \(a.rawValue)"
         case .recentre: "recentre"
         case .goHome: "home"
         case .openURL: "open a page"

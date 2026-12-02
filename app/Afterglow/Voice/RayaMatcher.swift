@@ -172,6 +172,23 @@ enum RayaMatcher {
         return words.contains { word in verbForms(word).contains { set.contains($0) } }
     }
 
+    /// How speech recognition writes the two assistants' names (normalised when compared).
+    private static let assistantNames: [RayaAssistant: [String]] = [
+        .chatgpt: ["شات جي بي تي", "تشات جي بي تي", "شات جيبيتي", "شات جي بي", "جي بي تي", "شات جبتي", "chatgpt", "chat gpt", "gpt"],
+        .gemini: ["جيميني", "الجيميني", "جيمناي", "جمناي", "جميناي", "جيمني", "جمني", "جيمنيا", "gemini"],
+    ]
+
+    /// The assistant a sentence names, if one.
+    static func assistant(in normalizedText: String) -> RayaAssistant? {
+        let padded = " " + normalizedText + " "
+        for assistant in RayaAssistant.allCases {
+            for name in assistantNames[assistant] ?? [] where padded.contains(" " + normalize(name) + " ") {
+                return assistant
+            }
+        }
+        return nil
+    }
+
     /// Words that mean "the window in front of me" when no app is named.
     private static let frontWords = ["النافذه", "نافذه", "الشباك", "الاطار", "اطار", "الصفحه", "هذه", "هذي", "هذا", "window", "fenster", "this", "it", "diese", "dieses", "das"]
     private static let googleWords = ["جوجل", "الجوجل", "قوقل", "غوغل", "جوغل", "google"]
@@ -217,6 +234,8 @@ enum RayaMatcher {
 
         // "Search for …", alone or after "open the browser and" / "open Google and": here, at once.
         if let search = searchCommand(words) { return search }
+        // ChatGPT's or Gemini's voice conversation: "شغّلي شات جي بي تي", "talk to Gemini".
+        if let assistant = assistant(in: n) { return .startAssistant(assistant) }
         // "Open Google" alone.
         if has(words, googleWords), hasVerb(words, openWords), words.count <= 3, let google = RayaCommand.safeURL("https://www.google.com") { return .openURL(google) }
 

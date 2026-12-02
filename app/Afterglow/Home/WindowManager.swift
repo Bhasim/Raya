@@ -300,6 +300,7 @@ final class HomeMenu {
     var onLaunch: ((WindowKind) -> Void)?
     var onLock: (() -> Void)?
     var onSite: ((RayaSite) -> Void)?
+    var onAssistant: ((RayaAssistant) -> Void)?
     private var openKinds: [WindowKind] = []
 
     init(device: MTLDevice) {
@@ -322,6 +323,10 @@ final class HomeMenu {
             b.append(.init(id: "app:\(app.rawValue)", rect: rect(i), label: app.title, wide: true, icon: icon, style: .tile, accent: open.contains(app)))
         }
         b.append(.init(id: "lock", rect: rect(apps.count), label: String(localized: "Lock"), wide: true, icon: "lock.fill", style: .tile))
+        // The phone's voice assistants, after Lock: their own voice conversation, through a Shortcut.
+        for (j, assistant) in RayaAssistant.allCases.enumerated() {
+            b.append(.init(id: "assistant:\(assistant.rawValue)", rect: rect(apps.count + 1 + j), label: assistant.name, wide: true, icon: assistant.symbol, style: .tile))
+        }
         for (j, site) in RayaSite.allCases.enumerated() {
             b.append(.init(id: "site:\(site.rawValue)", rect: rect(10 + j), label: site.name, wide: true, icon: site.symbol, style: .tile))
         }
@@ -331,6 +336,7 @@ final class HomeMenu {
     func press(_ id: String) -> Bool {
         if id.hasPrefix("app:"), let kind = WindowKind(rawValue: String(id.dropFirst(4))) { onLaunch?(kind); return true }
         if id.hasPrefix("site:"), let site = RayaSite(rawValue: String(id.dropFirst(5))) { onSite?(site); return true }
+        if id.hasPrefix("assistant:"), let assistant = RayaAssistant(rawValue: String(id.dropFirst(10))) { onAssistant?(assistant); return true }
         if id == "lock" { onLock?(); return true }
         return id == "close"
     }

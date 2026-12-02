@@ -259,6 +259,7 @@ final class Renderer {
         home.onLaunch = { [weak self] kind in self?.windows?.close(.home); self?.launch(kind) }
         home.onLock = { [weak self] in self?.lock?.lock(reason: "the menu") }
         home.onSite = { [weak self] site in self?.openSite(site) }
+        home.onAssistant = { [weak self] assistant in self?.startAssistant(assistant) }
         self.home = home
         let lock = AppLock(device: device)
         self.lock = lock
@@ -476,6 +477,8 @@ final class Renderer {
             settings.surfaces = on ?? !settings.surfaces
         case .openSite(let site):
             openSite(site)
+        case .startAssistant(let assistant):
+            return startAssistant(assistant)
         case .time, .date, .weather:
             return false   // Raya answers these herself
         }
@@ -619,6 +622,19 @@ final class Renderer {
             overlay.addBone(a, b, width: 0.07, eye: origin, color: SIMD4(0.2, 0.6, 1.0, alpha * 0.3))
             overlay.addBone(a, b, width: 0.022, eye: origin, color: SIMD4(0.35, 0.75, 1.0, alpha))
         }
+    }
+
+    /// ChatGPT's or Gemini's voice conversation through the user's Shortcut: the pass lets the
+    /// user's "When ChatGPT is opened" automation bring Raya back (Voice/RayaAssistant.swift).
+    @discardableResult
+    func startAssistant(_ assistant: RayaAssistant) -> Bool {
+        guard let url = assistant.runURL else { return false }
+        RayaAssistantPass.arm()
+        log("[Assistant] Starting \(assistant.rawValue) through its Shortcut")
+        UIApplication.shared.open(url) { opened in
+            if !opened { log("[Assistant] Shortcuts did not open") }
+        }
+        return true
     }
 
     /// A site tile or Raya: the browser opens (or comes back) on the site's own tab.
