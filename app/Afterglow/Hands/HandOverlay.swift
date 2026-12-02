@@ -90,16 +90,62 @@ struct HandOverlay {
 
     /// Draws a hand: bones, joints, and the pinch point when pinching.
     mutating func addHand(_ hand: TrackedHandState, eye: SIMD3<Float>) {
-        let base = hand.isRight ? Self.handColor * Self.rightTint : Self.handColor
-        for (a, b) in HandGeometry.bones {
-            addBone(hand.joints[a], hand.joints[b], width: 0.006, eye: eye, color: base)
+        addGlove(hand, eye: eye)
+    }
+
+    // The frosted glass glove (the owner's choice, 2026-12-02): soft grey glass shaped like a hand,
+    // fingers tapering to the tips, with a faint thin skeleton inside it, the program's grey.
+    static let gloveColor = SIMD4<Float>(0.84, 0.87, 0.93, 0.28)
+    static let skeletonColor = SIMD4<Float>(0.97, 0.98, 1.0, 0.32)
+    /// Each finger's joints from the knuckle out, and its width there in metres (a hand's own size).
+    private static let fingers: [(joints: [Int], widths: [Float])] = [
+        ([1, 2, 3, 4], [0.026, 0.022, 0.019]),
+        ([5, 6, 7, 8], [0.020, 0.018, 0.0155]),
+        ([9, 10, 11, 12], [0.021, 0.0185, 0.016]),
+        ([13, 14, 15, 16], [0.0195, 0.0175, 0.015]),
+        ([17, 18, 19, 20], [0.017, 0.015, 0.013]),
+    ]
+    /// The palm's outline, wrist first.
+    private static let palmOutline = [0, 1, 5, 9, 13, 17]
+
+    mutating func addGlove(_ hand: TrackedHandState, eye: SIMD3<Float>) {
+        let j = hand.joints
+        guard j.count == HandGeometry.jointCount else { return }
+        let glass = Self.gloveColor
+        // The palm: a fan from its middle, at full glass strength (the soft mode's centre).
+        let middle = Self.palmOutline.reduce(SIMD3<Float>.zero) { $0 + j[$1] } / Float(Self.palmOutline.count)
+        let centre = SIMD2<Float>(0.5, 2)
+        for k in 0..<Self.palmOutline.count {
+            let a = j[Self.palmOutline[k]], b = j[Self.palmOutline[(k + 1) % Self.palmOutline.count]]
+            vertices += [OverlayVertex(position: middle, color: glass, uv: centre), OverlayVertex(position: a, color: glass, uv: centre),
+                         OverlayVertex(position: b, color: glass, uv: centre)]
         }
-        for (i, joint) in hand.joints.enumerated() {
-            let tip = i == HandGeometry.thumbTip || i == HandGeometry.indexTip
-            addSquare(joint, size: tip ? 0.014 : 0.009, eye: eye, color: tip && hand.pinched ? Self.pinchColor : base)
+        // The fingers: soft-edged and tapering, rounded at the tips.
+        for finger in Self.fingers {
+            for s in 0..<3 {
+                addSoftBone(j[finger.joints[s]], j[finger.joints[s + 1]], width: finger.widths[s] * 1.35, eye: eye, color: glass)
+            }
+            let tip = j[finger.joints[3]]
+            let last = finger.joints[2]
+            let along = simd_normalize(tip - j[last])
+            addDot(tip + along * finger.widths[2] * 0.25, size: finger.widths[2] * 1.2, eye: eye, color: glass * SIMD4(1, 1, 1, 0.8))
+        }
+        // The skeleton inside: thin soft lines and small dots.
+        for (a, b) in HandGeometry.bones {
+            addSoftBone(j[a], j[b], width: 0.003, eye: eye, color: Self.skeletonColor)
+        }
+        for (i, joint) in j.enumerated() {
+            let tip = i == 4 || i == 8 || i == 12 || i == 16 || i == 20
+            var color = Self.skeletonColor
+            var size: Float = tip ? 0.009 : 0.007
+            if hand.pinched, i == HandGeometry.thumbTip || i == HandGeometry.indexTip {
+                color = SIMD4(1, 1, 1, 0.85)
+                size = 0.013
+            }
+            addDot(joint, size: size, eye: eye, color: color)
         }
         if hand.pinched {
-            addSquare(hand.pinchPoint, size: 0.02, eye: eye, color: Self.pinchColor)
+            addDot(hand.pinchPoint, size: 0.018, eye: eye, color: SIMD4(1, 1, 1, 0.7))
         }
     }
 }
