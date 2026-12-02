@@ -160,6 +160,21 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
         if (error as NSError).code != NSURLErrorCancelled { log("[WebXR] Failed to load: \(error.localizedDescription)") }
     }
 
+    /// WebKit's "allow, but don't hand the link to an installed app" (WKNavigationActionPolicy
+    /// value 3, `_WKNavigationActionPolicyAllowWithoutTryingAppLink`, not in the public header):
+    /// Instagram, WhatsApp and the like stay in this tab instead of jumping to their own apps.
+    static let allowWithoutAppLink = WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
+    private static let webSchemes: Set<String> = ["http", "https", "about", "blob", "data"]
+
+    // Web pages stay in the headset: universal links open here, app-only links (whatsapp:,
+    // fb:, intent:, itms-apps:) are dropped instead of leaving the app (the fifth phone round).
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        let scheme = navigationAction.request.url?.scheme?.lowercased() ?? ""
+        if scheme.isEmpty || Self.webSchemes.contains(scheme) { return Self.allowWithoutAppLink }
+        log("[WebXR] Kept in the browser: a \(scheme): link was not opened")
+        return .cancel
+    }
+
     // Links that want a new window open in this tab instead.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = navigationAction.request.url { webView.load(URLRequest(url: url)) }
