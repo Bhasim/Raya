@@ -3,6 +3,7 @@ import simd
 import SwiftUI
 import UIKit
 import ImageIO
+import PhotosUI
 
 /// The environments: the synthwave surroundings, the real room (passthrough with the surfaces
 /// marked), or a 360 photo from the Media folder as the surroundings; and the stationary 3DoF
@@ -31,6 +32,8 @@ final class PlacesApp {
     var onChoice: ((Choice) -> Void)?
     /// Asks the host for a prompt (dictation or the keyboard); the host calls `generate`.
     var onWantPrompt: (() -> Void)?
+    /// Asks the host to show the photo picker (it needs a view controller); `add(urls:)` gets the copies.
+    var onWantPhotos: (() -> Void)?
     private var page = 0
 
     // The place the user chose, across launches (owner, 2026-11-08). A file is remembered by name:
@@ -104,7 +107,9 @@ final class PlacesApp {
         let envFolder = FileSource.Folder(id: "environments", name: String(localized: "Environments"), url: environments, bookmark: nil)
         for folder in [envFolder] + files.folders {
             let items = await files.items(in: folder)
-            found += items.filter { $0.kind == .photo360 || $0.kind == .panorama }.compactMap(\.fileURL)
+            // The user's own picks (the Environments folder) are all listed, whatever their shape.
+            let own = folder.id == "environments"
+            found += items.filter { own ? [.photo, .spatialPhoto, .panorama, .photo360, .photo180].contains($0.kind) : ($0.kind == .photo360 || $0.kind == .panorama) }.compactMap(\.fileURL)
         }
         panoramas = found
         applyPendingSaved()
@@ -151,6 +156,7 @@ final class PlacesApp {
         b.append(.init(id: "pagelabel", rect: CGRect(x: 0.15, y: 0.885, width: 0.3, height: 0.1), label: String(localized: "\(page + 1) of \(pages)"), wide: true, style: .label))
         b.append(.init(id: "nextpage", rect: CGRect(x: 0.46, y: 0.885, width: 0.1, height: 0.1), label: String(localized: "Next"), icon: "chevron.right", style: .round))
         b.append(.init(id: "rescan", rect: CGRect(x: 0.75, y: 0.885, width: 0.22, height: 0.1), label: String(localized: "Rescan"), wide: true, icon: "arrow.clockwise", style: .pill))
+        b.append(.init(id: "addphotos", rect: CGRect(x: 0.58, y: 0.885, width: 0.15, height: 0.1), label: String(localized: "Add photos"), wide: true, icon: "photo.badge.plus", style: .pill))
         panel.set(buttons: b, version: "places|\(choice)|\(night)|\(panoramas.count)|\(libraryItems.count)|\(page)|\(thumbnails.count)")
     }
 
@@ -237,6 +243,7 @@ final class PlacesApp {
         case "prevpage": page = max(0, page - 1)
         case "nextpage": if (page + 1) * Self.perPage < panoramas.count + libraryItems.count { page += 1 }
         case "rescan": Task { @MainActor in await self.scan() }
+        case "addphotos": onWantPhotos?(); return false
         default:
             if id.hasPrefix("pano:") {
                 let url = URL(fileURLWithPath: String(id.dropFirst(5)))
@@ -263,6 +270,26 @@ final class PlacesApp {
         log("[Places] Chose \(choice)")
         layout()
         return false
+    }
+
+    /// Photos the user picked in the gallery: copied into the Environments folder (so they stay
+    /// after the picker closes) and shown at once, with no scan guessing which pictures to list.
+    func add(urls: [URL]) {
+        let folder = SkyboxGenerator.environmentsFolder
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var last: URL?
+        for url in urls {
+            var name = "Mine-" + url.lastPathComponent
+            var target = folder.appendingPathComponent(name)
+            var n = 2
+            while FileManager.default.fileExists(atPath: target.path) { name = "Mine-\(n)-" + url.lastPathComponent; target = folder.appendingPathComponent(name); n += 1 }
+            if (try? FileManager.default.copyItem(at: url, to: target)) != nil { last = target }
+        }
+        log("[Places] Added \(urls.count) photos you picked")
+        Task { @MainActor in
+            await self.scan()
+            if let last { _ = self.press("pano:" + last.path) }
+        }
     }
 
     /// Generates a place from a prompt and makes it the surroundings when it lands.

@@ -238,6 +238,10 @@ final class Renderer {
             if case .room = choice { self?.settings.surfaces = true }
         }
         p.onWantPrompt = { [weak self] in self?.promptingForPlace = true; self?.placeEdit = TextEdit() }
+        p.onWantPhotos = { [weak self, weak p] in
+            guard let root = self?.uiWindow?.rootViewController, let p else { return }
+            PlacesPhotoPicker.shared.present(from: root) { urls in p.add(urls: urls) }
+        }
         places = p
         return p
     }
