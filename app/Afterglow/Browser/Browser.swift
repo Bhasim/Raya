@@ -199,7 +199,7 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         let host = url.host ?? ""
         let base = host.split(separator: ".").suffix(2).joined(separator: ".")
         func shows(_ tab: WebTab) -> Bool { !base.isEmpty && (tab.webView.url?.host ?? "").hasSuffix(base) }
-        if let (kind, _) = detached.first(where: { shows($0.value) }) { return kind }
+        if let found = detached.first(where: { shows($0.value) }) { return found.key }
         if let tab = current, shows(tab) { return .browser }
         let onStartPage = current.map { $0.webView.url == nil || $0.webView.url?.isFileURL == true } ?? true
         if onStartPage || detached.count >= WindowKind.pageWindows.count {
