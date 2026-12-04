@@ -198,6 +198,16 @@ struct HandOverlay {
             core.append(a[b1.bone] + ab[b1.bone] * min(max(b1.along, 0), 1))
             outward.append(f.s * n.x + f.u * n.y)
         }
+        // Where two bones meet at an angle their points part or cross: a few rounds of
+        // smoothing along the line (shrink, then swell back) keep it one clean curve.
+        let count = points.count
+        for factor: Float in Array(repeating: [Float(0.5), -0.53], count: 6).flatMap { $0 } {
+            let before = points
+            for i in 0..<count {
+                let mid = (before[(i + count - 1) % count] + before[(i + 1) % count]) * 0.5
+                points[i] = before[i] + (mid - before[i]) * factor
+            }
+        }
         return (points, core, outward)
     }
 

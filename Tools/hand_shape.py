@@ -19,7 +19,7 @@ if area>0: P=P[::-1]   # image y is down: positive area here = clockwise on scre
 rows=[]
 for i,p in enumerate(P):
     ds=sorted((segdist(p,J[a],J[b]),k) for k,(a,b) in enumerate(bones))[:2]
-    w=np.array([1/(x+3)**3 for x,_ in ds]); w/=w.sum()
+    w=np.array([1.0,0.0])  # one bone per point: blending two bones buckled the line (phone round 8)
     ent=[]
     for (dist,k),wk in zip(ds,w):
         a,b=bones[k]; A,B=J[a],J[b]; ab=B-A; l=np.linalg.norm(ab); dd=ab/l; perp=np.array([-dd[1],dd[0]])
@@ -75,12 +75,12 @@ lines.append("    /// Per outline point: two bindings, then the outward normal i
 lines.append("    static let points: [(Binding, Binding, SIMD2<Float>)] = [")
 for ent,n in rows:
     b=[f"Binding(bone: {k}, weight: {f(w)}, along: {f(al)}, side: {f(sd)})" for k,w,al,sd in ent]
-    lines.append(f"        ({b[0]}, {b[1]}, SIMD2<Float>({f(n[0])}, {f(-n[1])})),")
+    lines.append(f"        ({b[0]}, {b[1]}, SIMD2({f(n[0])}, {f(-n[1])})),")
 lines.append("    ]")
 lines.append("    /// The picture's perpendicular of each bone, (x toward the little finger, y toward the fingers).")
 perps=[]
 for a,b in bones:
     dd=(J[b]-J[a])/np.linalg.norm(J[b]-J[a]); perps.append((-dd[1],dd[0]))
-lines.append("    static let bonePerpendiculars: [SIMD2<Float>] = [" + ", ".join(f"SIMD2<Float>({f(px)}, {f(-py)})" for px,py in perps) + "]")
+lines.append("    static let bonePerpendiculars: [SIMD2<Float>] = [" + ", ".join(f"SIMD2({f(px)}, {f(-py)})" for px,py in perps) + "]")
 lines.append("}")
 open('HandShape.swift','w').write("\n".join(lines)+"\n")
