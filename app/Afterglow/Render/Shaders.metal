@@ -467,7 +467,8 @@ fragment float4 overlayFragment(OverlayOut in [[stage_in]]) {
         float d = abs(in.uv.x * 2.0 - 1.0);
         a = in.color.a * (1.0 - smoothstep(0.3, 1.0, d));
     } else {
-        return in.color;
+        // Plain colour: the pipeline blends premultiplied, so an opaque colour is as it was.
+        return float4(in.color.rgb * in.color.a, in.color.a);
     }
     if (a < 0.004) discard_fragment();
     return float4(in.color.rgb * a, a);

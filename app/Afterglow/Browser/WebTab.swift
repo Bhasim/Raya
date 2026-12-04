@@ -81,8 +81,43 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// it lands. One in flight at a time.
     private var snapshotting = false
 
+    /// Whether a video is playing in the page (asked of the page once a second). WebKit's
+    /// takeSnapshot leaves a playing video black (the sound goes on); drawHierarchy draws it, so a
+    /// page with a playing video is captured that way, at a lower rate and size (2026-12-04).
+    private var videoPlaying = false
+    private var videoCheckedAt: Double = 0
+    private var videoTick = 0
+
+    private func checkVideo() {
+        let now = CACurrentMediaTime()
+        guard now - videoCheckedAt >= 1 else { return }
+        videoCheckedAt = now
+        webView.evaluateJavaScript("[...document.querySelectorAll('video')].some(v => !v.paused && !v.ended && v.readyState > 2)") { [weak self] result, _ in
+            MainActor.assumeIsolated {
+                let playing = result as? Bool ?? false
+                if let self, playing != self.videoPlaying { self.videoPlaying = playing; log("[WebXR] Video \(playing ? "playing: drawing the page by hierarchy" : "stopped")") }
+            }
+        }
+    }
+
+    private func snapshotByHierarchy() {
+        videoTick += 1
+        guard videoTick % 2 == 0 else { return }
+        let bounds = webView.bounds
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = min(max(Double(pageSize.width) * 0.75 / Double(bounds.width), 0.5), 2)
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            webView.drawHierarchy(in: bounds, afterScreenUpdates: false)
+        }
+        if let cgImage = image.cgImage { upload(cgImage) }
+    }
+
     func snapshot() {
         guard !snapshotting, webView.window != nil else { return }
+        checkVideo()
+        if videoPlaying { snapshotByHierarchy(); return }
         snapshotting = true
         let started = CACurrentMediaTime()
         let configuration = WKSnapshotConfiguration()

@@ -93,20 +93,22 @@ struct HandOverlay {
         addGlove(hand, eye: eye)
     }
 
-    // The frosted glass glove (the owner's choice, 2026-12-02): soft grey glass shaped like a hand,
-    // fingers tapering to the tips, with a faint thin skeleton inside it, the program's grey.
-    static let gloveColor = SIMD4<Float>(0.84, 0.87, 0.93, 0.28)
-    static let skeletonColor = SIMD4<Float>(0.97, 0.98, 1.0, 0.32)
-    /// Each finger's joints from the knuckle out, and its width there in metres (a hand's own size).
+    // The frosted glass glove (the owner's choice, 2026-12-02), made lighter and more like a hand
+    // on 2026-12-04: very transparent grey glass, the hand showing through, fingers tapering with
+    // round knuckles, the fine creases a finger has at each joint, and the thin skeleton inside.
+    static let gloveColor = SIMD4<Float>(0.84, 0.87, 0.93, 0.17)
+    static let creaseColor = SIMD4<Float>(0.97, 0.98, 1.0, 0.22)
+    static let skeletonColor = SIMD4<Float>(0.97, 0.98, 1.0, 0.34)
+    /// Each finger's joints from the knuckle out, and its width at each joint in metres.
     private static let fingers: [(joints: [Int], widths: [Float])] = [
-        ([1, 2, 3, 4], [0.026, 0.022, 0.019]),
-        ([5, 6, 7, 8], [0.020, 0.018, 0.0155]),
-        ([9, 10, 11, 12], [0.021, 0.0185, 0.016]),
-        ([13, 14, 15, 16], [0.0195, 0.0175, 0.015]),
-        ([17, 18, 19, 20], [0.017, 0.015, 0.013]),
+        ([1, 2, 3, 4], [0.030, 0.026, 0.022, 0.018]),
+        ([5, 6, 7, 8], [0.022, 0.020, 0.018, 0.015]),
+        ([9, 10, 11, 12], [0.023, 0.021, 0.019, 0.016]),
+        ([13, 14, 15, 16], [0.021, 0.019, 0.017, 0.014]),
+        ([17, 18, 19, 20], [0.019, 0.017, 0.015, 0.012]),
     ]
-    /// The palm's outline, wrist first.
-    private static let palmOutline = [0, 1, 5, 9, 13, 17]
+    /// The palm's outline, wrist first, with the thumb's base in it (the web of the hand).
+    private static let palmOutline = [0, 1, 2, 5, 9, 13, 17]
 
     mutating func addGlove(_ hand: TrackedHandState, eye: SIMD3<Float>) {
         let j = hand.joints
@@ -120,15 +122,24 @@ struct HandOverlay {
             vertices += [OverlayVertex(position: middle, color: glass, uv: centre), OverlayVertex(position: a, color: glass, uv: centre),
                          OverlayVertex(position: b, color: glass, uv: centre)]
         }
-        // The fingers: soft-edged and tapering, rounded at the tips.
+        // The fingers: soft-edged and tapering, a round dot at each knuckle so the bends are smooth.
         for finger in Self.fingers {
             for s in 0..<3 {
-                addSoftBone(j[finger.joints[s]], j[finger.joints[s + 1]], width: finger.widths[s] * 1.35, eye: eye, color: glass)
+                addSoftBone(j[finger.joints[s]], j[finger.joints[s + 1]], width: finger.widths[s] * 1.2, eye: eye, color: glass)
             }
-            let tip = j[finger.joints[3]]
-            let last = finger.joints[2]
-            let along = simd_normalize(tip - j[last])
-            addDot(tip + along * finger.widths[2] * 0.25, size: finger.widths[2] * 1.2, eye: eye, color: glass * SIMD4(1, 1, 1, 0.8))
+            for s in 1..<4 {
+                addDot(j[finger.joints[s]], size: finger.widths[s] * 1.15, eye: eye, color: glass * SIMD4(1, 1, 1, 0.7))
+            }
+            // The creases across the finger at its two inner joints.
+            for s in 1...2 {
+                let p = j[finger.joints[s]]
+                let along = j[finger.joints[s + 1]] - j[finger.joints[s - 1]]
+                var side = simd_cross(along, eye - p)
+                let length = simd_length(side)
+                guard length > 1e-6 else { continue }
+                side = side / length * (finger.widths[s] * 0.36)
+                addSoftBone(p - side, p + side, width: 0.0035, eye: eye, color: Self.creaseColor)
+            }
         }
         // The skeleton inside: thin soft lines and small dots.
         for (a, b) in HandGeometry.bones {

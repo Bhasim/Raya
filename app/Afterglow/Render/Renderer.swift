@@ -616,7 +616,13 @@ final class Renderer {
             width = size.width
             height = size.height
         }
-        addGlassRim(centre: w.pane.centre, right: w.pane.right, up: w.pane.up, width: width, height: height,
+        // The rim goes round the whole window: the picture and the bar with its buttons above it.
+        var top = w.pane.heightMeters / 2
+        if !w.barHidden { top += w.barGap + w.titleBar.pane.heightMeters }
+        let bottom = -height / 2
+        width = max(width, w.pane.widthMeters)
+        let rimCentre = w.pane.centre + w.pane.up * ((top + bottom) / 2)
+        addGlassRim(centre: rimCentre, right: w.pane.right, up: w.pane.up, width: width, height: top - bottom,
                     strength: Float(0.35 + 0.65 * result.holdProgress), time: time, eye: origin)
     }
 
@@ -1001,13 +1007,13 @@ final class Renderer {
         floorPipeline = try scene("floorVertex", "floorFragment")
         passthroughPipeline = try scene("fullscreenVertex", "passthroughFragment")
         depthPassthroughPipeline = try scene("depthPassthroughVertex", "depthPassthroughFragment")
-        overlayPipeline = try scene("overlayVertex", "overlayFragment")
+        overlayPipeline = try scene("overlayVertex", "overlayFragment", blend: true)
         quadPipeline = try scene("quadVertex", "quadFragment", blend: true)
         mediaPipeline = try scene("fullscreenVertex", "mediaFragment")
         mediaQuadPipeline = try scene("quadVertex", "mediaQuadFragment")
         surfacePipeline = try scene("surfaceVertex", "surfaceFragment", blend: true)
         occlusionPipeline = try scene("fullscreenVertex", "occlusionFragment", depthOnly: true)
-        overlayDepthPipeline = try scene("overlayVertex", "overlayFragment")
+        overlayDepthPipeline = try scene("overlayVertex", "overlayFragment", blend: true)
         meshPipeline = try scene("meshVertex", "meshFragment")
         meshBlendPipeline = try scene("meshVertex", "meshFragment", blend: true)
         glowPipeline = try scene("overlayVertex", "glowFragment", additive: true)
