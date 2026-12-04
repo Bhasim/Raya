@@ -225,6 +225,20 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         run(WebBridge.scroll(0.5, 0.5, 0, dy))
     }
 
+    /// Scrolls whatever is at `uv` on the page by `dy` CSS pixels (a pinch dragged on the page).
+    func scroll(at uv: SIMD2<Float>, dy: Float) {
+        run(WebBridge.scroll(uv.x, uv.y, 0, dy))
+    }
+
+    /// A tap at `uv` on the page: a pinch on the page that ended where it began.
+    func click(at uv: SIMD2<Float>) {
+        run(WebBridge.click(uv.x, uv.y))
+        log(String(format: "[WebXR] Click at (%.3f, %.3f)", uv.x, uv.y))
+    }
+
+    /// The page's visible height in CSS pixels.
+    var viewportHeight: Float { Float(current?.webView.frame.height ?? 800) }
+
     /// The page's text size, applied live from the settings or the bar's buttons. Never during a
     /// WebXR session: a frame change there made a player end its session (2026-11-07).
     func setTextScale(_ percent: Int) {

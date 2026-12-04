@@ -107,6 +107,23 @@ final class Renderer {
     private(set) var deskPitch: Float = 0
     var onDictate: (() -> Void)?
     private var overlay = HandOverlay()
+    /// Whether a gaze pointer was drawn this frame; if none was, one is drawn straight ahead.
+    private var reticleThisFrame = false
+    /// A pinch begun on the page: a tap when it ends where it began, a scroll when it moves
+    /// (phone round 12, like a finger on a phone: there was no way to scroll by hand).
+    private struct PageTouch {
+        var start: SIMD3<Float>
+        var uv: SIMD2<Float>
+        var lastAlong: Float = 0
+        var scrolling = false
+        var grabbed = false
+        var seen: Double = 0
+    }
+    private var pageTouch: PageTouch?
+    /// How far up or down the hand moves (metres) before a pinch on the page scrolls it.
+    private static let scrollStart: Float = 0.012
+    /// Metres of hand movement that scroll the page by one screen.
+    private static let metresPerScreen: Float = 0.13
     private var grabDemo = GrabDemo()
     private var overlayBuffers: [MTLBuffer] = []
     private var overlayBufferIndex = 0
@@ -593,6 +610,8 @@ final class Renderer {
         let pinches = tracked.filter(\.pinched).map(\.pinchPoint)
         var pinch: SIMD3<Float>?
         if pinches.count == 1, zoom == nil, cornerDrag == nil, !windows.isDragging { pinch = pinches[0] }
+        // A pinch scrolling the page is not a hold to move the window.
+        if pageTouch?.scrolling == true { pinch = nil }
         var under: (kind: WindowKind, centre: SIMD3<Float>)?
         if pinch != nil {
             for w in windows.visible where w.kind != .gameControls {
@@ -633,6 +652,53 @@ final class Renderer {
         let rimCentre = w.pane.centre + w.pane.up * ((top + bottom) / 2)
         addGlassRim(centre: rimCentre, right: w.pane.right, up: w.pane.up, width: width, height: top - bottom,
                     strength: Float(0.35 + 0.65 * result.holdProgress), time: time, eye: origin)
+    }
+
+    /// A pinch begun on the page, followed until it ends: past `scrollStart` up or down it
+    /// scrolls the page, a screen per `metresPerScreen` (the page goes with the hand, as under a
+    /// finger); ended where it began it taps; held still into a window grab it does neither.
+    private func followPageTouch(browser: Browser, tracked: [TrackedHandState], time: Double) {
+        guard var touch = pageTouch else { return }
+        // A touch the browser stopped seeing (closed, hidden) is dropped, not tapped.
+        guard time - touch.seen < 0.3, !browser.isImmersive else { pageTouch = nil; return }
+        touch.seen = time
+        if grab.phase == .grabbed { touch.grabbed = true }
+        guard let hand = tracked.first(where: \.pinched) else {
+            if !touch.scrolling && !touch.grabbed { browser.click(at: touch.uv) }
+            pageTouch = nil
+            return
+        }
+        let along = simd_dot(hand.pinchPoint - touch.start, browser.window.up)
+        if !touch.scrolling, !touch.grabbed, abs(along) > Self.scrollStart {
+            touch.scrolling = true
+            touch.lastAlong = along
+            log("[WebXR] Pinch dragged on the page: scrolling")
+        }
+        if touch.scrolling {
+            let step = along - touch.lastAlong
+            if abs(step) > 0.0005 {
+                touch.lastAlong = along
+                browser.scroll(at: touch.uv, dy: step / Self.metresPerScreen * browser.viewportHeight)
+            }
+        }
+        pageTouch = touch
+    }
+
+    /// The gaze pointer: a light dot inside a dark ring, which shows on any background, magenta
+    /// on something that can be pressed (phone round 12: a small flat square, lost on bright scenes).
+    private func addReticle(_ p: SIMD3<Float>, hot: Bool, eye: SIMD3<Float>) {
+        reticleThisFrame = true
+        let size: Float = hot ? 0.022 : 0.018
+        overlay.addDot(p, size: size * 2.1, eye: eye, color: SIMD4(0.03, 0.02, 0.08, 0.55))
+        overlay.addDot(p, size: size, eye: eye, color: hot ? HandOverlay.pinchColor : SIMD4(1, 1, 1, 0.95))
+    }
+
+    /// Whether a ray from `origin` along `direction` passes within `degrees` of `target`.
+    private static func aimed(at target: SIMD3<Float>, from origin: SIMD3<Float>, along direction: SIMD3<Float>, within degrees: Float) -> Bool {
+        let to = target - origin
+        let length = simd_length(to), d = simd_length(direction)
+        guard length > 1e-3, d > 1e-6 else { return false }
+        return simd_dot(to / length, direction / d) > cos(degrees * .pi / 180)
     }
 
     /// The grab's "liquid glass" (the owner's choice, 2026-12-02): a thin bright rim with rounded
@@ -1287,6 +1353,7 @@ final class Renderer {
 
         // The hands as of this frame, and the grab demo they drive.
         overlay.clear()
+        reticleThisFrame = false
         var toolbarQuads: [(MTLTexture, Int)] = []
         var tracked: [TrackedHandState] = []
         if let hands = source.hands {
@@ -1554,7 +1621,7 @@ final class Renderer {
             if windows?.window(.games)?.minimized == false, let t = games.panel.texture { toolbarQuads.append((t, 6)) }
             if let hit {
                 let at = games.panel.pane.centre + games.panel.pane.right * ((hit.uv.x - 0.5) * games.panel.pane.widthMeters) + games.panel.pane.up * ((0.5 - hit.uv.y) * games.panel.pane.heightMeters)
-                overlay.addSquare(at - forward * 0.01, size: 0.018, eye: origin, color: HandOverlay.pinchColor)
+                addReticle(at - forward * 0.01, hot: true, eye: origin)
             }
         }
         // Everything before this point can hide behind the room; the hands and reticles cannot.
@@ -1585,6 +1652,9 @@ final class Renderer {
             if toolbar.dockShown, let h = toolbar.panel.pane.hit(origin: origin, direction: forward) { hit = (toolbar.panel, h.uv) }
             else if toolbar.trayShown, let h = toolbar.tray.pane.hit(origin: origin, direction: forward) { hit = (toolbar.tray, h.uv) }
             else if !toolbar.dockShown, let h = toolbar.menu.pane.hit(origin: origin, direction: forward) { hit = (toolbar.menu, h.uv) }
+            // The Apps button beside the chip is magnetic: a gaze within 9° of it is on it, so it
+            // need not be hunted for (phone round 12).
+            else if !toolbar.dockShown, toolbar.besideChip, Self.aimed(at: toolbar.menu.pane.centre, from: origin, along: forward, within: 9) { hit = (toolbar.menu, SIMD2(0.5, 0.5)) }
             _ = toolbar.panel.hover(hit?.0 === toolbar.panel ? hit?.1 : nil)
             _ = toolbar.tray.hover(hit?.0 === toolbar.tray ? hit?.1 : nil)
             _ = toolbar.menu.hover(hit?.0 === toolbar.menu ? hit?.1 : nil)
@@ -1607,7 +1677,7 @@ final class Renderer {
             if let (panel, uv) = hit, browser == nil || panel === toolbar.menu {
                 // The reticle on the dock when nothing else draws one.
                 let at = panel.pane.centre + panel.pane.right * ((uv.x - 0.5) * panel.pane.widthMeters) + panel.pane.up * ((0.5 - uv.y) * panel.pane.heightMeters)
-                overlay.addSquare(at - forward * 0.01, size: 0.018, eye: origin, color: HandOverlay.pinchColor)
+                addReticle(at - forward * 0.01, hot: true, eye: origin)
             }
         }
         // Raya: quiet while locked; her status line under the view.
@@ -1639,7 +1709,7 @@ final class Renderer {
             if let t = places.panel.texture { toolbarQuads.append((t, 25)) }
             if let hit {
                 let at = places.panel.pane.centre + places.panel.pane.right * ((hit.uv.x - 0.5) * places.panel.pane.widthMeters) + places.panel.pane.up * ((0.5 - hit.uv.y) * places.panel.pane.heightMeters)
-                overlay.addSquare(at - forward * 0.01, size: 0.018, eye: origin, color: HandOverlay.pinchColor)
+                addReticle(at - forward * 0.01, hot: true, eye: origin)
             }
         }
         if let ar = source as? ARController { ar.setScanning(settings.surfaces) }
@@ -1717,7 +1787,7 @@ final class Renderer {
             }
             if let hit {
                 let at = panel.pane.centre + panel.pane.right * ((hit.uv.x - 0.5) * panel.pane.widthMeters) + panel.pane.up * ((0.5 - hit.uv.y) * panel.pane.heightMeters)
-                overlay.addSquare(at - forward * 0.01, size: 0.018, eye: origin, color: HandOverlay.pinchColor)
+                addReticle(at - forward * 0.01, hot: true, eye: origin)
             }
         }
         if let browser, let chrome, let keyboard, windows?.window(.browser)?.minimized == false, !lockedNow {
@@ -1738,10 +1808,18 @@ final class Renderer {
                 pressPanel(panel, id: id)
             }
             if doubleTapPending && select { doubleTapPending = false }
-            let gaze = browser.frame(head: pointerHead, hands: tracked, select: pageSelect || (select && browser.isImmersive), plainSelect: plainSelect, time: predictTo,
+            // A pinch on the page waits: a tap if it ends where it began, a scroll if the hand
+            // moves up or down first, a move of the window if it is held still (phone round 12).
+            var pageTap = pageSelect
+            if pageSelect, !plainSelect, let hand = tracked.first(where: \.pinched), let start = browser.window.gaze(from: pointerHead) {
+                pageTouch = PageTouch(start: hand.pinchPoint, uv: start.uv, seen: t2)
+                pageTap = false
+            }
+            let gaze = browser.frame(head: pointerHead, hands: tracked, select: pageTap || (select && browser.isImmersive), plainSelect: plainSelect, time: predictTo,
                                      deltaTime: frameDt,
                                      eyeAboveFloor: (source as? ARController)?.room.floorHeight.map { pointerHead.columns.3.y - $0 },
                                      room: (source as? ARController)?.room)
+            followPageTouch(browser: browser, tracked: tracked, time: t2)
             if !browser.isImmersive {
                 chrome.update(browser: browser)
                 chrome.render(typing: !browser.typed.isEmpty)
@@ -1761,7 +1839,7 @@ final class Renderer {
                     reticleAt = origin + forward * 1.3
                 }
                 let hot = panelHit != nil || gaze != nil
-                overlay.addSquare(reticleAt - forward * 0.01, size: hot ? 0.02 : 0.014, eye: eyeMid, color: hot ? HandOverlay.pinchColor : SIMD4(1, 1, 1, 0.85))
+                addReticle(reticleAt - forward * 0.01, hot: hot, eye: eyeMid)
             }
         }
         var quadBuffer: MTLBuffer?
@@ -1811,6 +1889,11 @@ final class Renderer {
                 scene3D.glows.withUnsafeBytes { buffer.contents().copyMemory(from: $0.baseAddress!, byteCount: bytes) }
                 glowBuffer = buffer
             }
+        }
+        // Nothing under the gaze drew a pointer: one straight ahead, so the wearer always sees
+        // where they are looking (there was none in empty space, phone round 12).
+        if !reticleThisFrame, !lockedNow, !ridingNow, !(browser?.isImmersive ?? false), !(media?.isProjected ?? false) {
+            addReticle(pointerOrigin + pointerDirection * 1.3, hot: false, eye: pointerOrigin)
         }
         var overlayBuffer: MTLBuffer?
         if !overlay.vertices.isEmpty {
