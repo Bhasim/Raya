@@ -397,6 +397,16 @@
         break;
       }
       if (vid) {
+        // A playing video with no sound: the press turns its sound on (YouTube starts videos
+        // reached by the app's presses muted, as if they had played by themselves; phone round 11).
+        if (!vid.paused && (vid.muted || vid.volume === 0)) {
+          var player = vid.closest ? vid.closest('#movie_player') : null;
+          try { if (player && player.unMute) player.unMute(); } catch (e) { /* not YouTube's player */ }
+          vid.muted = false;
+          if (vid.volume === 0) vid.volume = 1;
+          say('video', true, 'sound on');
+          return;
+        }
         if (vid.paused) { var pr = vid.play(); if (pr && pr.catch) pr.catch(function () {}); } else vid.pause();
         say('video', true, vid.paused ? 'paused' : 'playing');
         return;

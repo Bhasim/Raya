@@ -102,7 +102,7 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
         videoCheckedAt = now
         // Playing = not paused and not ended. readyState is left out: it fell under 3 a second
         // into every video while the sound went on, which stopped the frame copy (phone round 7).
-        webView.evaluateJavaScript("(() => { const vs = [...document.querySelectorAll('video')]; const p = vs.filter(v => !v.ended && v.videoWidth > 0 && (!v.paused || v.currentTime > 0) && v.getBoundingClientRect().width > 0); window.__agVideoState = vs.map(v => `rs${v.readyState} t${v.currentTime.toFixed(1)} ${v.videoWidth}x${v.videoHeight}${v.paused ? ' paused' : ''}`).join(', '); return p.length > 0 })()") { [weak self] result, _ in
+        webView.evaluateJavaScript("(() => { const vs = [...document.querySelectorAll('video')]; const p = vs.filter(v => !v.ended && v.videoWidth > 0 && (!v.paused || v.currentTime > 0) && v.getBoundingClientRect().width > 0); window.__agVideoState = vs.map(v => `rs${v.readyState} t${v.currentTime.toFixed(1)} ${v.videoWidth}x${v.videoHeight}${v.paused ? ' paused' : ''}${v.muted ? ' muted' : ''}${v.volume < 1 ? ' vol' + v.volume.toFixed(2) : ''}`).join(', '); return p.length > 0 })()") { [weak self] result, _ in
             MainActor.assumeIsolated {
                 let playing = result as? Bool ?? false
                 if playing, let self { self.logVideoState() }
