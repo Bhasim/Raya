@@ -209,6 +209,17 @@
     var y = Math.max(0, Math.min(vp[1] - 1, v * vp[1]));
     var offx = 0, offy = 0;
     var el = document.elementFromPoint(x, y);
+    // Into open shadow roots too: elementFromPoint stops at the host, so the buttons of a
+    // component like TikTok's <tiktok-cookie-banner> could not be pressed (phone round 8).
+    function intoShadow(e) {
+      for (var s = 0; e && e.shadowRoot && e.shadowRoot.elementFromPoint && s < 8; s++) {
+        var inside = e.shadowRoot.elementFromPoint(x, y);
+        if (!inside || inside === e) break;
+        e = inside;
+      }
+      return e;
+    }
+    el = intoShadow(el);
     for (var depth = 0; el && el.tagName === 'IFRAME' && depth < 4; depth++) {
       var inner = null;
       try { inner = el.contentDocument; } catch (e) { inner = null; }
@@ -218,7 +229,7 @@
       x -= r.left; y -= r.top;
       var next = inner.elementFromPoint(x, y);
       if (!next) break;
-      el = next;
+      el = intoShadow(next);
     }
     if (!el) return null;
     var act = el.closest ? el.closest(SEL) : null;
