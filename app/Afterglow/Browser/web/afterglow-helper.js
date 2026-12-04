@@ -499,6 +499,10 @@
     var beforeY = window.scrollY, beforeX = window.scrollX;
     window.scrollBy(dx, dy);
     if (window.scrollY !== beforeY || window.scrollX !== beforeX || !p) return;
+    // Only on TikTok, whose feed moves under a finger alone. Anywhere else an acted-out swipe
+    // does what a swipe does there: on YouTube's player it shrank the video to the mini player
+    // or opened full screen, a white page in the headset (phone round 11).
+    if (!/(^|\.)tiktok\.com$/.test(location.hostname)) return;
     // Nothing moved: act out a finger drag from the point under the gaze.
     drag = { el: p.el, x: p.x + p.offx, y: p.y + p.offy, timer: 0 };
     fire(drag.el, 'touchstart', drag.x, drag.y, false);
