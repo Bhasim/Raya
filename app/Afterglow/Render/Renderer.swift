@@ -660,8 +660,8 @@ final class Renderer {
         let breathe = Float(0.75 + 0.25 * sin(time * 2.6))
         for i in 0..<ring.count {
             let a = ring[i], b = ring[(i + 1) % ring.count]
-            overlay.addSoftBone(a, b, width: 0.06, eye: eye, color: SIMD4(0.45, 0.88, 1.0, 0.16 * strength * breathe))
-            overlay.addSoftBone(a, b, width: 0.012, eye: eye, color: SIMD4(0.65, 0.96, 1.0, 0.75 * strength * breathe))
+            overlay.addSoftBone(a, b, width: 0.075, eye: eye, color: SIMD4(0.45, 0.88, 1.0, 0.26 * strength * breathe))
+            overlay.addSoftBone(a, b, width: 0.018, eye: eye, color: SIMD4(0.72, 0.98, 1.0, 0.95 * strength * breathe))
         }
     }
 

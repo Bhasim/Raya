@@ -27,7 +27,7 @@ struct GrabGesture: Sendable {
     /// Seconds a vanished pinch is forgiven while grabbed (the camera loses hands for a moment).
     static let releaseGrace: Double = 0.4
     /// The window moves this many times the hand's movement.
-    static let gain: Float = 3.4
+    static let gain: Float = 4.2
     static let minDistance: Float = 0.7
     static let maxDistance: Float = 3.0
 

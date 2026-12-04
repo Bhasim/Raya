@@ -81,12 +81,18 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// it lands. One in flight at a time.
     private var snapshotting = false
 
-    /// Whether a video is playing in the page (asked of the page once a second). WebKit's
-    /// takeSnapshot leaves a playing video black (the sound goes on); drawHierarchy draws it, so a
-    /// page with a playing video is captured that way, at a lower rate and size (2026-12-04).
+    /// Whether a video is playing in the page (asked of the page once a second). Neither
+    /// takeSnapshot nor drawHierarchy sees a playing video (its layer is composited out of
+    /// process, so the picture stays black while the sound goes on: phone round 6, 2026-12-04).
+    /// While one plays, the page draws the video's current frame into a canvas and hands it over
+    /// as a JPEG with where it sits, and the frame is painted over the page picture.
     private var videoPlaying = false
     private var videoCheckedAt: Double = 0
-    private var videoTick = 0
+    private var videoFrame: CGImage?
+    private var videoRect = CGRect.zero
+    private var videoViewportWidth: Double = 1
+    private var grabbingVideo = false
+    private var videoErrorLogged = false
 
     private func checkVideo() {
         let now = CACurrentMediaTime()
@@ -95,29 +101,65 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.evaluateJavaScript("[...document.querySelectorAll('video')].some(v => !v.paused && !v.ended && v.readyState > 2)") { [weak self] result, _ in
             MainActor.assumeIsolated {
                 let playing = result as? Bool ?? false
-                if let self, playing != self.videoPlaying { self.videoPlaying = playing; log("[WebXR] Video \(playing ? "playing: drawing the page by hierarchy" : "stopped")") }
+                guard let self, playing != self.videoPlaying else { return }
+                self.videoPlaying = playing
+                if !playing { self.videoFrame = nil }
+                log("[WebXR] Video \(playing ? "playing: copying its frames over the page" : "stopped")")
             }
         }
     }
 
-    private func snapshotByHierarchy() {
-        videoTick += 1
-        guard videoTick % 2 == 0 else { return }
-        let bounds = webView.bounds
-        guard bounds.width > 0, bounds.height > 0 else { return }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = min(max(Double(pageSize.width) * 0.75 / Double(bounds.width), 0.5), 2)
-        format.opaque = true
-        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            webView.drawHierarchy(in: bounds, afterScreenUpdates: false)
+    /// The largest playing video on screen, drawn at up to 720 px wide: its JPEG and the rect
+    /// its picture fills (object-fit contain) in CSS pixels of the viewport.
+    private static let grabVideoScript = """
+    (() => {
+      const vs = [...document.querySelectorAll('video')].filter(v => !v.paused && !v.ended && v.readyState > 1 && v.videoWidth > 0);
+      if (!vs.length) return null;
+      let v = vs[0], best = 0;
+      for (const c of vs) { const r = c.getBoundingClientRect(); if (r.width * r.height > best) { best = r.width * r.height; v = c; } }
+      const r = v.getBoundingClientRect();
+      const ar = v.videoWidth / v.videoHeight;
+      let w = r.width, h = r.width / ar;
+      if (h > r.height) { h = r.height; w = h * ar; }
+      const x = r.left + (r.width - w) / 2, y = r.top + (r.height - h) / 2;
+      const cw = Math.min(720, v.videoWidth), ch = Math.round(cw / ar);
+      const c = window.__agVideoCanvas || (window.__agVideoCanvas = document.createElement('canvas'));
+      if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+      try {
+        c.getContext('2d').drawImage(v, 0, 0, cw, ch);
+        return { d: c.toDataURL('image/jpeg', 0.72), x, y, w, h, vw: window.innerWidth };
+      } catch (e) { return { e: String(e) }; }
+    })()
+    """
+
+    private func grabVideoFrame() {
+        guard !grabbingVideo else { return }
+        grabbingVideo = true
+        webView.evaluateJavaScript(Self.grabVideoScript) { [weak self] result, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.grabbingVideo = false
+                guard let r = result as? [String: Any] else { self.videoFrame = nil; return }
+                if let e = r["e"] as? String {
+                    if !self.videoErrorLogged { self.videoErrorLogged = true; log("[WebXR] Video frame not readable: \(e)") }
+                    self.videoFrame = nil
+                    return
+                }
+                guard let d = r["d"] as? String, let comma = d.firstIndex(of: ","),
+                      let data = Data(base64Encoded: String(d[d.index(after: comma)...])),
+                      let image = UIImage(data: data)?.cgImage else { return }
+                let n = { (k: String) in (r[k] as? NSNumber)?.doubleValue ?? 0 }
+                self.videoFrame = image
+                self.videoRect = CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h"))
+                self.videoViewportWidth = max(n("vw"), 1)
+            }
         }
-        if let cgImage = image.cgImage { upload(cgImage) }
     }
 
     func snapshot() {
         guard !snapshotting, webView.window != nil else { return }
         checkVideo()
-        if videoPlaying { snapshotByHierarchy(); return }
+        if videoPlaying { grabVideoFrame() }
         snapshotting = true
         let started = CACurrentMediaTime()
         let configuration = WKSnapshotConfiguration()
@@ -169,6 +211,12 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
                                           space: CGColorSpaceCreateDeviceRGB(),
                                           bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            if videoPlaying, let frame = videoFrame {
+                // CSS pixels to image pixels; CoreGraphics counts y from the bottom.
+                let k = Double(width) / videoViewportWidth
+                let r = videoRect
+                context.draw(frame, in: CGRect(x: r.minX * k, y: Double(height) - r.maxY * k, width: r.width * k, height: r.height * k))
+            }
             texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes.baseAddress!, bytesPerRow: bytesPerRow)
         }
     }

@@ -260,6 +260,10 @@ enum RayaMatcher {
         for (site, names) in siteWords {
             let normalizedNames = names.map(normalize)
             if normalizedNames.contains(where: { name in n == name || n.hasSuffix(" " + name) || n.contains(" " + name + " ") || n.hasPrefix(name + " ") }) {
+                // A site lives in the browser: "اقفل ال YouTube" closes the browser (it was taken
+                // for "open YouTube": phone round 6, 2026-12-04).
+                if hasVerb(words, closeWords) { return .close(.browser) }
+                if hasVerb(words, minimizeWords) { return .minimize(.browser) }
                 if words.count <= 4 { return .openSite(site) }
             }
         }

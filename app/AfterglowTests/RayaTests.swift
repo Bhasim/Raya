@@ -316,4 +316,11 @@ final class RayaTests: XCTestCase {
             XCTAssertFalse(RayaPhrases.date(Date(), language).isEmpty)
         }
     }
+
+    func testClosingASiteClosesTheBrowser() {
+        XCTAssertEqual(RayaMatcher.match("أقفل ال YouTube"), .close(.browser))
+        XCTAssertEqual(RayaMatcher.match("اقفلي اليوتيوب"), .close(.browser))
+        XCTAssertEqual(RayaMatcher.match("أغلق ال YouTube"), .close(.browser))
+        XCTAssertEqual(RayaMatcher.match("افتح ال YouTube"), .openSite(.youtube))
+    }
 }

@@ -207,8 +207,9 @@ struct HandOverlay {
     /// The palm, the wrist and the start of the forearm, as one outline (the approved drawing).
     private static func palmOutline(_ j: [SIMD3<Float>], frame f: Frame) -> [SIMD3<Float>] {
         let a = f.at(j[5], -radii[1][0], 2), b = f.at(j[17], radii[4][0], 2)
-        let wl = f.at(j[0], -17, -6), wr = f.at(j[0], 17, -6)
-        let fl = f.at(wl, 0, 68), fr = f.at(wr, 0, 68)
+        let wl = f.at(j[0], -20.5, -6), wr = f.at(j[0], 20.5, -6)
+        // A little wider at the wrist and fuller into the forearm (phone round 6).
+        let fl = f.at(wl, -2.5, 68), fr = f.at(wr, 2.5, 68)
         let e1 = f.at(j[1], -6, 0)
         var points = [a]
         points += cubic(a, f.at(a, -3, 20), f.at(j[1], -4, -14), e1)

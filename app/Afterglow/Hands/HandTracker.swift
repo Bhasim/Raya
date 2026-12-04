@@ -73,7 +73,7 @@ final class HandTracker: @unchecked Sendable {
         var imageTime: Double = 0
         var lastSeen: Double = 0
         var velocity = SIMD3<Float>.zero
-        var jointFilters = (0..<HandGeometry.jointCount).map { _ in OneEuroFilter(minCutoff: 2.5, beta: 15) }
+        var jointFilters = (0..<HandGeometry.jointCount).map { _ in OneEuroFilter(minCutoff: 2.5, beta: 22) }
         var depthFilter = OneEuroFilter(minCutoff: 1, beta: 4)
         var pinch = PinchDetector()
         var handedness: Float = 0.5

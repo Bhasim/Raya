@@ -106,8 +106,8 @@ final class GrabGestureTests: XCTestCase {
         guard let c = r.centre else { return XCTFail("no centre while following") }
         XCTAssertEqual(simd_length(c - head), 2, accuracy: 1e-4)
         XCTAssertGreaterThan(c.x, 0)
-        // Wanted point (0.1 x gain 3.4 = 0.34, 0, -2), pulled back onto the 2 m sphere.
-        let expected: SIMD3<Float> = simd_normalize(SIMD3<Float>(0.34, 0, -2)) * 2
+        // Wanted point (0.1 x gain 4.2 = 0.42, 0, -2), pulled back onto the 2 m sphere.
+        let expected: SIMD3<Float> = simd_normalize(SIMD3<Float>(0.42, 0, -2)) * 2
         XCTAssertEqual(simd_distance(c, expected), 0, accuracy: 1e-4)
 
         // Moving the hand up raises the window.
