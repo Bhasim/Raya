@@ -362,7 +362,7 @@
       // The video whose player the press is in: the nearest box round the pressed element that
       // holds a video (YouTube's video element is not always where its picture is drawn).
       var vid = null;
-      for (var anc = t, up = 0; anc && anc.querySelector && up < 12 && !vid; anc = anc.parentElement, up++) {
+      for (var anc = t, climb = 0; anc && anc.querySelector && climb < 12 && !vid; anc = anc.parentElement, climb++) {
         var inside = anc.tagName === 'VIDEO' ? anc : anc.querySelector('video');
         if (!inside) continue;
         var ar = anc.getBoundingClientRect();
