@@ -92,6 +92,7 @@ final class Toolbar {
         f -= up * simd_dot(f, up)
         if simd_length(f) < 1e-3 { f = simd_normalize(simd_cross(up, head.columns.0.xyz)) }
         f = simd_normalize(f)
+        menu.pane.widthMeters = 0.28
         if rideUp == nil {
             menu.pane.centre = SIMD3(position.x, floor + 0.03, position.z) + f * 0.45
         } else {
@@ -99,6 +100,16 @@ final class Toolbar {
         }
         menu.pane.right = simd_normalize(simd_cross(f, up))
         menu.pane.up = f
+    }
+
+    /// The Apps button beside the heat/battery/time chip, to its right and facing the same way,
+    /// so it goes wherever the head goes with no looking down (phone round 7, 2026-12-04).
+    func placeBeside(chip: BrowserWindow) {
+        let size: Float = 0.12
+        menu.pane.widthMeters = size
+        menu.pane.right = chip.right
+        menu.pane.up = chip.up
+        menu.pane.centre = chip.centre + chip.right * (chip.widthMeters / 2 + 0.03 + size / 2)
     }
 
     /// Hangs the toolbar low ahead of the head and the menu above it.

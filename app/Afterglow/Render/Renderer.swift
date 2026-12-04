@@ -64,6 +64,9 @@ final class Renderer {
     private var cornerDrag: WindowKind?
     /// A pinch kept still on a window grabs it (blue glow) and it follows the hand (Hands/GrabGesture.swift).
     private var grab = GrabGesture()
+    /// Smooths the grabbed window's centre: the hand's tremble, times the grab's gain, shook the
+    /// window (phone round 7). Strong while the hand is nearly still, almost none on a fast move.
+    private var grabSmoother = OneEuroFilter(minCutoff: 0.7, beta: 5)
     /// The phone view's two-finger pan since the last frame, in screen fractions.
     private var phonePan = SIMD2<Float>(0, 0)
     /// The phone view's two-finger pinch: its scale since it began, and whether it ended.
@@ -604,7 +607,9 @@ final class Renderer {
         for w in windows.windows { w.grabbed = result.phase == .grabbed && result.kind == w.kind }
         if result.phase != before { log("[Hands] Window \(result.kind?.rawValue ?? "-"): \(before) -> \(result.phase)") }
         guard let kind = result.kind, let w = windows.window(kind), result.phase != .idle else { return }
-        if let centre = result.centre {
+        if result.phase == .grabbed && before != .grabbed { grabSmoother.reset() }
+        if let raw = result.centre {
+            let centre = grabSmoother.filter(raw, time: time)
             w.pane.centre = centre
             let f = GrabGesture.facing(centre: centre, head: origin)
             w.pane.right = f.right
@@ -656,8 +661,9 @@ final class Renderer {
         for i in 0..<ring.count { lengths.append(lengths[i] + simd_length(ring[(i + 1) % ring.count] - ring[i])) }
         let total = lengths[ring.count]
         guard total > 0 else { return }
-        // Light cyan neon that breathes (the owner's choice A, 2026-12-04).
-        let breathe = Float(0.75 + 0.25 * sin(time * 2.6))
+        // Light cyan neon, steady: the breathing read as an electric flicker while moving a
+        // window (phone round 7, 2026-12-04).
+        let breathe: Float = 0.9
         for i in 0..<ring.count {
             let a = ring[i], b = ring[(i + 1) % ring.count]
             overlay.addSoftBone(a, b, width: 0.075, eye: eye, color: SIMD4(0.45, 0.88, 1.0, 0.26 * strength * breathe))
@@ -1556,7 +1562,12 @@ final class Renderer {
             toolbar.riding = ridingNow
             if ridingNow { toolbar.hideDock() }
             let rideUp: SIMD3<Float>? = ridingNow ? (rideTransform * SIMD4<Float>(0, 1, 0, 0)).xyz : nil
-            toolbar.placeFeet(head: headInWorld, floor: (source as? ARController)?.room.floorHeight ?? floorHeight, rideUp: rideUp)
+            if !ridingNow, let statusChip, settings.statusChip {
+                statusChip.place(head: headInWorld)
+                toolbar.placeBeside(chip: statusChip.panel.pane)
+            } else {
+                toolbar.placeFeet(head: headInWorld, floor: (source as? ARController)?.room.floorHeight ?? floorHeight, rideUp: rideUp)
+            }
             var hit: (ScenePanel, SIMD2<Float>)?
             if toolbar.dockShown, let h = toolbar.panel.pane.hit(origin: origin, direction: forward) { hit = (toolbar.panel, h.uv) }
             else if toolbar.trayShown, let h = toolbar.tray.pane.hit(origin: origin, direction: forward) { hit = (toolbar.tray, h.uv) }
