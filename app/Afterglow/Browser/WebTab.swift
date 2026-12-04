@@ -1,4 +1,6 @@
 @preconcurrency import WebKit
+import AVFoundation
+import CoreImage
 import Metal
 import UIKit
 
@@ -106,7 +108,7 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
                 if playing, let self { self.logVideoState() }
                 guard let self, playing != self.videoPlaying else { return }
                 self.videoPlaying = playing
-                if !playing { self.videoFrame = nil }
+                if !playing { self.videoFrame = nil; self.stopNative() }
                 log("[WebXR] Video \(playing ? "playing: copying its frames over the page" : "stopped")")
             }
         }
@@ -144,9 +146,77 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
       try {
         c.getContext('2d').drawImage(v, 0, 0, cw, ch);
         return { d: c.toDataURL('image/jpeg', 0.72), x, y, w, h, vw: window.innerWidth };
-      } catch (e) { return { e: String(e) }; }
+      } catch (e) {
+        return { e: String(e), src: v.currentSrc || v.src || '', t: v.currentTime, paused: v.paused, rate: v.playbackRate, x, y, w, h, vw: window.innerWidth };
+      }
     })()
     """
+
+    // MARK: The silent player for videos the page may not read
+
+    private var nativePlayer: AVPlayer?
+    private var nativeOutput: AVPlayerItemVideoOutput?
+    private var nativeSource = ""
+    private var nativeStatusLogged = false
+    private let ciContext = CIContext()
+
+    private func followNatively(src: String, time: Double, paused: Bool, rate: Double) {
+        guard let url = URL(string: src), url.scheme == "https" || url.scheme == "http" else {
+            if src != nativeSource { nativeSource = src; log("[WebXR] Video source not playable here: \(src.prefix(40))") }
+            return
+        }
+        if src != nativeSource || nativePlayer == nil {
+            stopNative()
+            nativeSource = src
+            nativeStatusLogged = false
+            // The page's cookies and user agent go with the request (public AVURLAsset options).
+            webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
+                MainActor.assumeIsolated {
+                    guard let self, self.nativeSource == src else { return }
+                    let host = url.host ?? ""
+                    let mine = cookies.filter { host.hasSuffix($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }
+                    var options: [String: Any] = [AVURLAssetHTTPCookiesKey: mine]
+                    if let agent = self.webView.customUserAgent { options[AVURLAssetHTTPUserAgentKey] = agent }
+                    let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
+                    let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+                    item.add(output)
+                    let player = AVPlayer(playerItem: item)
+                    player.isMuted = true
+                    self.nativePlayer = player
+                    self.nativeOutput = output
+                    log("[WebXR] Playing the video here: \(host)")
+                }
+            }
+            return
+        }
+        guard let player = nativePlayer, let item = player.currentItem, let output = nativeOutput else { return }
+        if item.status == .failed {
+            if !nativeStatusLogged { nativeStatusLogged = true; log("[WebXR] The video would not play here: \(item.error?.localizedDescription ?? "?")") }
+            return
+        }
+        // In step with the page: same pause, same rate, within a third of a second.
+        let wanted = paused ? 0 : Float(rate > 0 ? rate : 1)
+        if player.rate != wanted { player.rate = wanted }
+        let now = player.currentTime().seconds
+        if !now.isFinite || abs(now - time) > 0.35 {
+            player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        let itemTime = output.itemTime(forHostTime: CACurrentMediaTime())
+        guard output.hasNewPixelBuffer(forItemTime: itemTime),
+              let buffer = output.copyPixelBuffer(forItemTime: itemTime, itemTimeForDisplay: nil),
+              let image = ciContext.createCGImage(CIImage(cvPixelBuffer: buffer), from: CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))) else { return }
+        if !nativeStatusLogged { nativeStatusLogged = true; log("[WebXR] The video plays here: \(CVPixelBufferGetWidth(buffer))x\(CVPixelBufferGetHeight(buffer))") }
+        videoFrame = image
+        framesSinceLog += 1
+    }
+
+    private func stopNative() {
+        guard nativePlayer != nil || !nativeSource.isEmpty else { return }
+        nativePlayer?.pause()
+        nativePlayer = nil
+        nativeOutput = nil
+        nativeSource = ""
+    }
 
     private func grabVideoFrame() {
         guard !grabbingVideo else { return }
@@ -157,15 +227,20 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
                 self.grabbingVideo = false
                 // No frame ready this time (the page between frames): keep the last one on screen.
                 guard let r = result as? [String: Any] else { return }
+                let n = { (k: String) in (r[k] as? NSNumber)?.doubleValue ?? 0 }
                 if let e = r["e"] as? String {
-                    if !self.videoErrorLogged { self.videoErrorLogged = true; log("[WebXR] Video frame not readable: \(e)") }
-                    self.videoFrame = nil
+                    if !self.videoErrorLogged { self.videoErrorLogged = true; log("[WebXR] Video frame not readable: \(e); playing it here instead") }
+                    // The video's server keeps the page from reading its frames (TikTok): the
+                    // same video plays here, silent and in step, and its frames are used.
+                    self.videoRect = CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h"))
+                    self.videoViewportWidth = max(n("vw"), 1)
+                    self.followNatively(src: r["src"] as? String ?? "", time: n("t"), paused: r["paused"] as? Bool ?? false, rate: n("rate"))
                     return
                 }
+                self.stopNative()
                 guard let d = r["d"] as? String, let comma = d.firstIndex(of: ","),
                       let data = Data(base64Encoded: String(d[d.index(after: comma)...])),
                       let image = UIImage(data: data)?.cgImage else { return }
-                let n = { (k: String) in (r[k] as? NSNumber)?.doubleValue ?? 0 }
                 self.videoFrame = image
                 self.framesSinceLog += 1
                 self.videoRect = CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h"))
