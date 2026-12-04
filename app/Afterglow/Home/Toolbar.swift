@@ -105,7 +105,8 @@ final class Toolbar {
     /// The Apps button beside the heat/battery/time chip, to its right and facing the same way,
     /// so it goes wherever the head goes with no looking down (phone round 7, 2026-12-04).
     func placeBeside(chip: BrowserWindow) {
-        let size: Float = 0.12
+        // Bigger than the first 12 cm, which was hard to look at and pick (phone round 11).
+        let size: Float = 0.17
         menu.pane.widthMeters = size
         menu.pane.right = chip.right
         menu.pane.up = chip.up
