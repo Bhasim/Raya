@@ -379,9 +379,36 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     // fb:, intent:, itms-apps:) are dropped instead of leaving the app (the fifth phone round).
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         let scheme = navigationAction.request.url?.scheme?.lowercased() ?? ""
+        // TikTok answers a swipe from a visitor without its app by leaving for its "get the app"
+        // page, which only tries to open the App Store and leaves the tab broken (phone round 11).
+        if let target = navigationAction.request.url, let host = target.host?.lowercased(),
+           host == "tiktok.com" || host.hasSuffix(".tiktok.com"), target.path.hasPrefix("/download-link") {
+            log("[WebXR] Kept on the page: TikTok's get-the-app page was not opened")
+            return .cancel
+        }
         if scheme.isEmpty || Self.webSchemes.contains(scheme) { return Self.allowWithoutAppLink }
         log("[WebXR] Kept in the browser: a \(scheme): link was not opened")
         return .cancel
+    }
+
+    /// The page's own process stopped (WebKit ends it when it runs out of memory, and the tab goes
+    /// white): load the page again rather than leave it white (phone round 11).
+    private var lastProcessReload: Double = -100
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        videoFrame = nil
+        videoPlaying = false
+        stopNative()
+        // Once in ten seconds at most: a page that brings its process down again at once stays
+        // down rather than reloading forever.
+        let now = CACurrentMediaTime()
+        guard now - lastProcessReload > 10 else {
+            log("[WebXR] The page's process stopped again (\(url?.host ?? "?")); not reloading")
+            return
+        }
+        lastProcessReload = now
+        log("[WebXR] The page's process stopped (\(url?.host ?? "?")); reloading it")
+        webView.reload()
     }
 
     // Links that want a new window open in this tab instead.
