@@ -653,18 +653,12 @@ final class Renderer {
         for i in 0..<ring.count { lengths.append(lengths[i] + simd_length(ring[(i + 1) % ring.count] - ring[i])) }
         let total = lengths[ring.count]
         guard total > 0 else { return }
-        let sweep = Float((time * 0.35).truncatingRemainder(dividingBy: 1)) * total
-        let reach = total * 0.12
+        // Light cyan neon that breathes (the owner's choice A, 2026-12-04).
+        let breathe = Float(0.75 + 0.25 * sin(time * 2.6))
         for i in 0..<ring.count {
             let a = ring[i], b = ring[(i + 1) % ring.count]
-            overlay.addSoftBone(a, b, width: 0.05, eye: eye, color: SIMD4(0.78, 0.86, 1.0, 0.10 * strength))
-            overlay.addSoftBone(a, b, width: 0.011, eye: eye, color: SIMD4(0.92, 0.96, 1.0, 0.55 * strength))
-            let mid = (lengths[i] + lengths[i + 1]) / 2
-            let gap = abs(mid - sweep)
-            let light = max(0, 1 - min(gap, total - gap) / reach)
-            if light > 0 {
-                overlay.addSoftBone(a, b, width: 0.02, eye: eye, color: SIMD4(1, 1, 1, 0.6 * light * light * strength))
-            }
+            overlay.addSoftBone(a, b, width: 0.06, eye: eye, color: SIMD4(0.45, 0.88, 1.0, 0.16 * strength * breathe))
+            overlay.addSoftBone(a, b, width: 0.012, eye: eye, color: SIMD4(0.65, 0.96, 1.0, 0.75 * strength * breathe))
         }
     }
 
