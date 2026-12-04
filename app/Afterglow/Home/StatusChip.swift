@@ -38,13 +38,29 @@ final class StatusChip {
         }
     }
 
+    /// The direction the chip hangs from, as a turn about the vertical (0 = straight ahead, -z;
+    /// growing to the right). It lags the head: a chip fixed to the head ran away from the gaze
+    /// as the head turned to it, so the Apps button beside it could not be looked at (phone round
+    /// 11). The head may turn 45° right of it (the button sits about 35° right) and 15° left
+    /// before it is pulled along.
+    private var anchorYaw: Float?
+    private static let rightLag: Float = 45 * .pi / 180
+    private static let leftLag: Float = 15 * .pi / 180
+
     /// Hangs it up and to the right of where the head looks, level.
     func place(head: simd_float4x4) {
         let position = head.columns.3.xyz
-        var forward = -head.columns.2.xyz
-        forward.y = 0
-        if simd_length(forward) < 1e-3 { forward = SIMD3(0, 0, -1) }
-        forward = simd_normalize(forward)
+        var look = -head.columns.2.xyz
+        look.y = 0
+        if simd_length(look) < 1e-3 { look = SIMD3(0, 0, -1) }
+        look = simd_normalize(look)
+        let yaw = atan2(look.x, -look.z)
+        var anchor = anchorYaw ?? yaw
+        var turn = yaw - anchor
+        if turn > .pi { turn -= 2 * .pi } else if turn < -.pi { turn += 2 * .pi }
+        if turn > Self.rightLag { anchor = yaw - Self.rightLag } else if turn < -Self.leftLag { anchor = yaw + Self.leftLag }
+        anchorYaw = anchor
+        let forward = SIMD3<Float>(sin(anchor), 0, -cos(anchor))
         let right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
         panel.pane.centre = position + forward * 1.25 + right * 0.52 + SIMD3(0, 0.36, 0)
         panel.pane.right = right
