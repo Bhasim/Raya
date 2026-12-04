@@ -443,16 +443,27 @@
     try {
       // Hover before pressing: a menu that opens on hover has nothing to click until it has
       // been pointed at, so the press alone did nothing on any site with a drop-down nav.
+      // A finger's tap, in the order Safari on the iPhone sends it: pointer and touch down and
+      // up, then the mouse events and the click. Pages built for touch act on the touches
+      // (Instagram's login button never saw a press without them, phone round 11); one that
+      // cancels the touch's end has acted on it, and then, as in Safari, no click follows.
       t.dispatchEvent(new PointerEvent('pointerover', up(po)));
-      t.dispatchEvent(new MouseEvent('mouseover', up(o)));
       t.dispatchEvent(new PointerEvent('pointermove', up(po)));
-      t.dispatchEvent(new MouseEvent('mousemove', up(o)));
       t.dispatchEvent(new PointerEvent('pointerdown', po));
-      t.dispatchEvent(new MouseEvent('mousedown', o));
-      if (t.focus) t.focus({ preventScroll: true });
+      var touchable = 'ontouchstart' in window;
+      if (touchable) fire(t, 'touchstart', p.x, p.y, false);
       t.dispatchEvent(new PointerEvent('pointerup', up(po)));
-      t.dispatchEvent(new MouseEvent('mouseup', up(o)));
-      t.dispatchEvent(new MouseEvent('click', up(o)));
+      var clickFollows = touchable ? fire(t, 'touchend', p.x, p.y, true) : true;
+      if (clickFollows) {
+        t.dispatchEvent(new MouseEvent('mouseover', up(o)));
+        t.dispatchEvent(new MouseEvent('mousemove', up(o)));
+        t.dispatchEvent(new MouseEvent('mousedown', o));
+        if (t.focus) t.focus({ preventScroll: true });
+        t.dispatchEvent(new MouseEvent('mouseup', up(o)));
+        t.dispatchEvent(new MouseEvent('click', up(o)));
+      } else {
+        name += ' (the page took the touch)';
+      }
     } catch (e) {
       say(name, false, 'events threw: ' + e);
       return;
@@ -496,13 +507,12 @@
         var touch = new Touch({ identifier: 7, target: el, clientX: x, clientY: y, pageX: x + scrollX, pageY: y + scrollY,
                                 screenX: x, screenY: y, radiusX: 8, radiusY: 8, force: 0.5 });
         var list = ending ? [] : [touch];
-        el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true,
+        return el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true,
           touches: list, targetTouches: list, changedTouches: [touch] }));
-      } else {
-        el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7,
-          pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, buttons: ending ? 0 : 1 }));
       }
-    } catch (e) { /* this kind of event cannot be made here */ }
+      return el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7,
+        pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, buttons: ending ? 0 : 1 }));
+    } catch (e) { return true; /* this kind of event cannot be made here */ }
   }
   window.__afterglowScroll = function (u, v, dx, dy) {
     var p = pick(u, v);
