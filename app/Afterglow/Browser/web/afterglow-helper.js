@@ -131,6 +131,29 @@
     })();
   }
 
+  // YouTube keeps a video it first played as a silent preview muted when it is opened, because
+  // the app's presses do not count as the wearer's own touch: on a watch or Shorts page the main
+  // video's sound is turned on, once per video, so one muted on purpose stays muted (round 11).
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+    (function () {
+      var done = {};
+      setInterval(function () {
+        if (!/^\/(watch|shorts)/.test(location.pathname)) return;
+        var player = document.getElementById('movie_player') || document.querySelector('#player-shorts-container, ytm-reel-player-renderer');
+        var v = player ? player.querySelector('video') : null;
+        if (!v || v.paused || !v.currentSrc) return;
+        var key = location.pathname + location.search;
+        if (done[key]) return;
+        done[key] = true;
+        if (!v.muted && v.volume > 0) return;
+        try { if (player.unMute) player.unMute(); } catch (e) { /* not the player API */ }
+        v.muted = false;
+        if (v.volume === 0) v.volume = 1;
+        post({ event: 'console', level: 'log', text: '[Afterglow] YouTube video was muted: sound turned on' });
+      }, 1000);
+    })();
+  }
+
   // Logins: a form with a password field that is submitted hands its username and password to
   // the app, which offers to keep them in the phone's Keychain; a page that shows a password
   // field is announced, so the app can offer a saved login; __afterglowFill puts one in.
