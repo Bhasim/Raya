@@ -1554,7 +1554,7 @@ final class Renderer {
             if windows?.window(.games)?.minimized == false, let t = games.panel.texture { toolbarQuads.append((t, 6)) }
             if let hit {
                 let at = games.panel.pane.centre + games.panel.pane.right * ((hit.uv.x - 0.5) * games.panel.pane.widthMeters) + games.panel.pane.up * ((0.5 - hit.uv.y) * games.panel.pane.heightMeters)
-                overlay.addSquare(at - forward * 0.01, size: 0.012, eye: origin, color: HandOverlay.pinchColor)
+                overlay.addSquare(at - forward * 0.01, size: 0.018, eye: origin, color: HandOverlay.pinchColor)
             }
         }
         // Everything before this point can hide behind the room; the hands and reticles cannot.
@@ -1607,7 +1607,7 @@ final class Renderer {
             if let (panel, uv) = hit, browser == nil || panel === toolbar.menu {
                 // The reticle on the dock when nothing else draws one.
                 let at = panel.pane.centre + panel.pane.right * ((uv.x - 0.5) * panel.pane.widthMeters) + panel.pane.up * ((0.5 - uv.y) * panel.pane.heightMeters)
-                overlay.addSquare(at - forward * 0.01, size: 0.012, eye: origin, color: HandOverlay.pinchColor)
+                overlay.addSquare(at - forward * 0.01, size: 0.018, eye: origin, color: HandOverlay.pinchColor)
             }
         }
         // Raya: quiet while locked; her status line under the view.
@@ -1639,7 +1639,7 @@ final class Renderer {
             if let t = places.panel.texture { toolbarQuads.append((t, 25)) }
             if let hit {
                 let at = places.panel.pane.centre + places.panel.pane.right * ((hit.uv.x - 0.5) * places.panel.pane.widthMeters) + places.panel.pane.up * ((0.5 - hit.uv.y) * places.panel.pane.heightMeters)
-                overlay.addSquare(at - forward * 0.01, size: 0.012, eye: origin, color: HandOverlay.pinchColor)
+                overlay.addSquare(at - forward * 0.01, size: 0.018, eye: origin, color: HandOverlay.pinchColor)
             }
         }
         if let ar = source as? ARController { ar.setScanning(settings.surfaces) }
@@ -1717,7 +1717,7 @@ final class Renderer {
             }
             if let hit {
                 let at = panel.pane.centre + panel.pane.right * ((hit.uv.x - 0.5) * panel.pane.widthMeters) + panel.pane.up * ((0.5 - hit.uv.y) * panel.pane.heightMeters)
-                overlay.addSquare(at - forward * 0.01, size: 0.012, eye: origin, color: HandOverlay.pinchColor)
+                overlay.addSquare(at - forward * 0.01, size: 0.018, eye: origin, color: HandOverlay.pinchColor)
             }
         }
         if let browser, let chrome, let keyboard, windows?.window(.browser)?.minimized == false, !lockedNow {
@@ -1761,7 +1761,7 @@ final class Renderer {
                     reticleAt = origin + forward * 1.3
                 }
                 let hot = panelHit != nil || gaze != nil
-                overlay.addSquare(reticleAt - forward * 0.01, size: hot ? 0.012 : 0.008, eye: eyeMid, color: hot ? HandOverlay.pinchColor : SIMD4(1, 1, 1, 0.8))
+                overlay.addSquare(reticleAt - forward * 0.01, size: hot ? 0.02 : 0.014, eye: eyeMid, color: hot ? HandOverlay.pinchColor : SIMD4(1, 1, 1, 0.85))
             }
         }
         var quadBuffer: MTLBuffer?

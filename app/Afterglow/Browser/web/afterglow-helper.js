@@ -290,6 +290,15 @@
     var dot = overlay('__cxrDot',
       'width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;' +
       'background:rgba(255,63,164,.92);box-shadow:0 0 0 2px rgba(10,6,26,.8),0 0 14px #ff3fa4');
+    // Sized by the page's width, so it looks the same at any text scale: a fixed 14 px was
+    // half a percent of a wide page and hard to find (phone round 11).
+    var d = Math.max(18, Math.round(vp[0] * 0.02));
+    if (dot.__size !== d) {
+      dot.__size = d;
+      dot.style.width = d + 'px'; dot.style.height = d + 'px';
+      dot.style.margin = (-d / 2) + 'px 0 0 ' + (-d / 2) + 'px';
+      dot.style.boxShadow = '0 0 0 ' + Math.max(2, Math.round(d / 8)) + 'px rgba(10,6,26,.8),0 0 ' + d + 'px #ff3fa4';
+    }
     dot.style.display = 'block';
     dot.style.left = (u * vp[0]) + 'px';
     dot.style.top = (v * vp[1]) + 'px';
