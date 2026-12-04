@@ -2,8 +2,20 @@ import json, numpy as np
 P=np.array(json.load(open('outline7.json')),float)
 # resample to ~170 evenly spaced points
 d=np.r_[0,np.cumsum(np.hypot(*np.diff(np.r_[P,P[:1]],axis=0).T))]; L=d[-1]
-N=170; t=np.linspace(0,L,N,endpoint=False); PP=np.r_[P,P[:1]]
+N=340; t=np.linspace(0,L,N,endpoint=False); PP=np.r_[P,P[:1]]
 P=np.c_[np.interp(t,d,PP[:,0]),np.interp(t,d,PP[:,1])]
+# Deeper gaps between the four fingers (phone round 10: the gaps stopped short, worst between
+# the ring and little fingers): the bottom of each gap goes down toward the knuckles, its walls
+# stretched with it, tapering off up the fingers.
+TIPS_X=[292,402,500,574]
+for x0,x1,depth in [(TIPS_X[0],TIPS_X[1],26),(TIPS_X[1],TIPS_X[2],30),(TIPS_X[2],TIPS_X[3],38)]:
+    inside=[i for i in range(N) if x0+10<P[i,0]<x1-10 and P[i,1]<700]
+    bottom=max(inside,key=lambda i:P[i,1])
+    arc=np.r_[0,np.cumsum(np.hypot(*np.diff(np.r_[P,P[:1]],axis=0).T))]
+    R=70.0
+    for i in range(N):
+        d=abs(arc[i]-arc[bottom]); d=min(d,arc[-1]-d)
+        if d<R: P[i,1]+=depth*(1-d/R)**1.5
 Jd=json.load(open('joints7.json'))
 J=[Jd['wrist']]+Jd['t']+Jd['i']+Jd['m']+Jd['r']+Jd['p']
 J=np.array(J,float)
@@ -17,6 +29,26 @@ def segdist(p,a,b):
 # orientation: make it counter-clockwise in a y-up sense
 area=0.5*np.sum(P[:,0]*np.roll(P[:,1],-1)-np.roll(P[:,0],-1)*P[:,1])
 if area>0: P=P[::-1]   # image y is down: positive area here = clockwise on screen
+# Each part of the outline follows only its own finger (phone round 10: where two fingers
+# nearly touch in the picture, part of the ring finger's edge followed the little finger and
+# stood up as a wall when the little finger spread). The gaps' bottoms split the outline.
+def bottom_between(xa,xb,ymax=700):
+    inside=[i for i in range(N) if xa+10<P[i,0]<xb-10 and P[i,1]<ymax]
+    return max(inside,key=lambda i:P[i,1])
+tipx=[J[4][0],J[8][0],J[12][0],J[16][0],J[20][0]]
+# The thumb's gap only between its last joint and the index knuckle: lower down is the palm's edge.
+cuts=sorted([bottom_between(J[3][0],J[5][0],660)]+[bottom_between(tipx[f],tipx[f+1]) for f in range(1,4)])
+def nearest(q): return int(np.argmin(np.hypot(*(P-q).T)))
+tip_pt=[nearest(J[t]) for t in (4,8,12,16,20)]
+region=[None]*N
+for c in range(4):
+    a0,a1=cuts[c],cuts[(c+1)%4]
+    span=[(a0+j)%N for j in range(((a1-a0)%N)+1)]
+    owners=[f for f in range(5) if tip_pt[f] in span]
+    for i in span:
+        if len(owners)==1: region[i]=owners[0]
+        else: region[i]=0 if P[i][0]<J[0][0] else 4   # the long way round: thumb or little finger
+FINGER_OF_BONE={k:(k//4 if k<20 else None) for k in range(len(bones))}
 rows=[]
 for i,p in enumerate(P):
     # Which bones a point may follow (phone round 9): not the line across the knuckles (the
@@ -26,6 +58,7 @@ for i,p in enumerate(P):
     def cost(k):
         a,b=bones[k]; ab=J[b]-J[a]; al=np.dot(p-J[a],ab)/np.dot(ab,ab)
         if k in (20,21,22): return 1e9
+        if k != 23 and FINGER_OF_BONE[k] != region[i]: return 1e9
         below = p[1] > J[0][1] + 10
         if below != (k == 23): return 1e9
         if k != 23 and al < -0.05: return 1e6 + segdist(p,J[a],J[b])
