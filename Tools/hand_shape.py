@@ -11,6 +11,7 @@ unit=np.linalg.norm(J[9]-J[0])
 kn=(J[5]+J[9]+J[13]+J[17])/4; u=(kn-J[0])/np.linalg.norm(kn-J[0])
 F=J[0]-u*250; J=np.vstack([J,F]); forearm=250/unit
 bones=[(0,1),(1,2),(2,3),(3,4),(0,5),(5,6),(6,7),(7,8),(0,9),(9,10),(10,11),(11,12),(0,13),(13,14),(14,15),(15,16),(0,17),(17,18),(18,19),(19,20),(5,9),(9,13),(13,17),(0,21)]
+FINGER_BONES={1,2,3,5,6,7,9,10,11,13,14,15,17,18,19}
 def segdist(p,a,b):
     ab=b-a; tt=np.clip(np.dot(p-a,ab)/np.dot(ab,ab),0,1); return np.linalg.norm(p-(a+ab*tt))
 # orientation: make it counter-clockwise in a y-up sense
@@ -23,7 +24,11 @@ for i,p in enumerate(P):
     ent=[]
     for (dist,k),wk in zip(ds,w):
         a,b=bones[k]; A,B=J[a],J[b]; ab=B-A; l=np.linalg.norm(ab); dd=ab/l; perp=np.array([-dd[1],dd[0]])
-        ent.append((k,float(wk),float(np.dot(p-A,dd)/l),float(np.dot(p-A,perp)/unit)))
+        sd=float(np.dot(p-A,perp)/unit)
+        # Fingers a little slimmer than the picture's, so the gaps between them stay open
+        # once the glow is round them (phone round 9: the fingers looked stuck together).
+        if k in FINGER_BONES: sd*=0.82
+        ent.append((k,float(wk),float(np.dot(p-A,dd)/l),sd))
     # outward normal in image space
     tg=P[(i+1)%N]-P[i-1]; n=np.array([tg[1],-tg[0]]); n/=np.linalg.norm(n)
     rows.append((ent,n))

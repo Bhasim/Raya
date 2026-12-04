@@ -50,6 +50,11 @@ struct HandOverlay {
     }
 
     /// A soft round dot `size` metres across at p, facing `eye` (the shader's dot mode, uv.y 4..5).
+    /// One flat triangle with a colour per corner (premultiplied in the shader's plain mode).
+    mutating func addTriangle(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ ca: SIMD4<Float>, _ cb: SIMD4<Float>, _ cc: SIMD4<Float>) {
+        vertices += [OverlayVertex(position: a, color: ca), OverlayVertex(position: b, color: cb), OverlayVertex(position: c, color: cc)]
+    }
+
     mutating func addDot(_ p: SIMD3<Float>, size: Float, eye: SIMD3<Float>, color: SIMD4<Float>) {
         let n = simd_normalize(eye - p)
         var up = SIMD3<Float>(0, 1, 0)
@@ -249,7 +254,7 @@ struct HandOverlay {
 
         let start = vertices.count
         // The glass, then the outline and its glow as slightly larger copies (only their rims show).
-        for (grow, color) in [(Float(0), Self.fillColor), (0.0013, Self.lineColor), (0.0045, Self.glowColor)] {
+        for (grow, color) in [(Float(0), Self.fillColor), (0.0011, Self.lineColor), (0.0026, Self.glowColor)] {
             let outline = grown(grow)
             let alpha = shape.points.map { fade($0) }
             for i in 0..<n {
