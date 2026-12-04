@@ -5,7 +5,7 @@ import Foundation
 enum RayaPhrases {
     static func kindName(_ kind: WindowKind, _ l: RayaLanguage) -> String {
         switch (kind, l) {
-        case (.browser, .arabic): "المتصفح"
+        case (.browser, .arabic), (.web2, .arabic), (.web3, .arabic): "المتصفح"
         case (.media, .arabic): "الوسائط"
         case (.files, .arabic): "الملفات"
         case (.games, .arabic): "الألعاب"
@@ -13,7 +13,7 @@ enum RayaPhrases {
         case (.settings, .arabic): "الإعدادات"
         case (.music, .arabic): "الموسيقى"
         case (.home, .arabic), (.gameControls, .arabic): "القائمة الرئيسية"
-        case (.browser, .german): "den Browser"
+        case (.browser, .german), (.web2, .german), (.web3, .german): "den Browser"
         case (.media, .german): "die Medien"
         case (.files, .german): "die Dateien"
         case (.games, .german): "die Spiele"
@@ -21,7 +21,7 @@ enum RayaPhrases {
         case (.settings, .german): "die Einstellungen"
         case (.music, .german): "die Musik"
         case (.home, .german), (.gameControls, .german): "das Menü"
-        case (.browser, .english): "the browser"
+        case (.browser, .english), (.web2, .english), (.web3, .english): "the browser"
         case (.media, .english): "media"
         case (.files, .english): "files"
         case (.games, .english): "games"
