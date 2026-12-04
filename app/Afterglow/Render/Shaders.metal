@@ -455,6 +455,23 @@ vertex OverlayOut overlayVertex(uint vid [[vertex_id]], ushort amp [[amplificati
     return out;
 }
 
+// The hand hologram's glass and outline (this fork, 2026-12-04): drawn at depth 0 with the test
+// "not equal" and depth written, so each pixel is covered once. The glass of overlapping pieces
+// (fingers, palm, webs) does not double up, and the outline, drawn after as slightly larger
+// pieces, shows only outside the hand: one clean line round the whole hand.
+vertex OverlayOut overlayMaskVertex(uint vid [[vertex_id]], ushort amp [[amplification_id]],
+                                    const device OverlayVertex *vertices [[buffer(1)]],
+                                    constant FrameUniforms &frame [[buffer(0)]]) {
+    OverlayVertex v = vertices[vid];
+    OverlayOut out;
+    out.position = frame.eyes[amp].viewProjection * float4(v.position, 1);
+    out.position.z = 0;
+    out.layer = 0;
+    out.color = v.color;
+    out.uv = v.uv;
+    return out;
+}
+
 // uv.y 4..5: a soft round dot (uv.x and uv.y - 4 across it); uv.y 2: a ribbon soft at its edges
 // (uv.x across it); both premultiplied, for the glass glow and the hands (this fork). Otherwise
 // the plain colour, as before.

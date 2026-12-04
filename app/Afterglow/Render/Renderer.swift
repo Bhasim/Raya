@@ -38,6 +38,9 @@ final class Renderer {
     private var depthTestState: MTLDepthStencilState!
     private var depthWriteState: MTLDepthStencilState!
     private var depthNoneState: MTLDepthStencilState!
+    /// The hand hologram's "cover each pixel once" test (Shaders.metal, overlayMaskVertex).
+    private var handMaskState: MTLDepthStencilState!
+    private var handMaskPipeline: MTLRenderPipelineState!
     private var surfaceBuffers: [MTLBuffer] = []
     private var surfaceBufferIndex = 0
     private(set) var media: MediaApp?
@@ -1008,6 +1011,7 @@ final class Renderer {
         surfacePipeline = try scene("surfaceVertex", "surfaceFragment", blend: true)
         occlusionPipeline = try scene("fullscreenVertex", "occlusionFragment", depthOnly: true)
         overlayDepthPipeline = try scene("overlayVertex", "overlayFragment", blend: true)
+        handMaskPipeline = try scene("overlayMaskVertex", "overlayFragment", blend: true)
         meshPipeline = try scene("meshVertex", "meshFragment")
         meshBlendPipeline = try scene("meshVertex", "meshFragment", blend: true)
         glowPipeline = try scene("overlayVertex", "glowFragment", additive: true)
@@ -1029,6 +1033,10 @@ final class Renderer {
         none.depthCompareFunction = .always
         none.isDepthWriteEnabled = false
         depthNoneState = device.makeDepthStencilState(descriptor: none)
+        let mask = MTLDepthStencilDescriptor()
+        mask.depthCompareFunction = .notEqual
+        mask.isDepthWriteEnabled = true
+        handMaskState = device.makeDepthStencilState(descriptor: mask)
         let testOnly = MTLDepthStencilDescriptor()
         testOnly.depthCompareFunction = .lessEqual
         testOnly.isDepthWriteEnabled = false
@@ -1972,8 +1980,19 @@ final class Renderer {
                     encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: overlayUnoccludedStart)
                 }
                 encoder.setDepthStencilState(depthNoneState)
-                if overlay.vertices.count > overlayUnoccludedStart {
-                    encoder.drawPrimitives(type: .triangle, vertexStart: overlayUnoccludedStart, vertexCount: overlay.vertices.count - overlayUnoccludedStart)
+                // The rest, with each hand's glass and outline drawn through the mask.
+                var at = overlayUnoccludedStart
+                for range in overlay.maskRanges where range.lowerBound >= at {
+                    if range.lowerBound > at { encoder.drawPrimitives(type: .triangle, vertexStart: at, vertexCount: range.lowerBound - at) }
+                    encoder.setRenderPipelineState(handMaskPipeline)
+                    encoder.setDepthStencilState(handMaskState)
+                    encoder.drawPrimitives(type: .triangle, vertexStart: range.lowerBound, vertexCount: range.count)
+                    encoder.setRenderPipelineState(overlayPipeline)
+                    encoder.setDepthStencilState(depthNoneState)
+                    at = range.upperBound
+                }
+                if overlay.vertices.count > at {
+                    encoder.drawPrimitives(type: .triangle, vertexStart: at, vertexCount: overlay.vertices.count - at)
                 }
             }
             encoder.endEncoding()

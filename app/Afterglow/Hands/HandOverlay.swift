@@ -14,7 +14,13 @@ struct HandOverlay {
     static let pinchColor = SIMD4<Float>(1.0, 0.25, 0.85, 1)     // magenta
     static let rightTint = SIMD4<Float>(0.9, 1.0, 0.6, 1)
 
-    mutating func clear() { vertices.removeAll(keepingCapacity: true) }
+    /// Vertex ranges the renderer draws through the hand mask (each hand's glass and outline).
+    private(set) var maskRanges: [Range<Int>] = []
+
+    mutating func clear() {
+        vertices.removeAll(keepingCapacity: true)
+        maskRanges.removeAll(keepingCapacity: true)
+    }
 
     /// A ribbon from a to b, `width` metres across, facing `eye`.
     mutating func addBone(_ a: SIMD3<Float>, _ b: SIMD3<Float>, width: Float, eye: SIMD3<Float>, color: SIMD4<Float>) {
@@ -93,91 +99,196 @@ struct HandOverlay {
         addGlove(hand, eye: eye)
     }
 
-    // The hand hologram (the owner's pictures, 2026-12-04): a see-through cyan glass shaped like the
-    // hand, a bright thin outline round the hand and each finger (no inner arteries), and the
-    // fine skeleton with glowing dots inside, in the Iron-Man-scan colours.
-    static let fillColor = SIMD4<Float>(0.35, 0.88, 0.95, 0.13)
-    static let edgeColor = SIMD4<Float>(0.55, 0.97, 1.0, 0.8)
-    static let creaseColor = SIMD4<Float>(0.6, 0.97, 1.0, 0.28)
+    // The hand hologram (the owner's pictures and choices, 2026-12-04): a see-through cyan glass in
+    // the shape of a slender natural hand (tapering fingers with round tips, the skin between the
+    // fingers, the thumb's web, the palm's soft sides, the wrist fading into the forearm), one clean
+    // glowing line round the whole hand, the fine creases and the skeleton with glowing dots inside.
+    // The shapes follow the owner's approved drawing, in its units: wrist to middle knuckle is 84.
+    static let fillColor = SIMD4<Float>(0.35, 0.88, 0.95, 0.2)
+    static let lineColor = SIMD4<Float>(0.6, 0.97, 1.0, 0.95)
+    static let glowColor = SIMD4<Float>(0.45, 0.92, 1.0, 0.14)
+    static let creaseColor = SIMD4<Float>(0.6, 0.97, 1.0, 0.3)
     static let skeletonColor = SIMD4<Float>(0.82, 0.99, 1.0, 0.55)
     static let dotColor = SIMD4<Float>(0.92, 1.0, 1.0, 0.95)
-    /// Each finger's joints from the knuckle out, and its width at each joint in metres.
-    private static let fingers: [(joints: [Int], widths: [Float])] = [
-        ([1, 2, 3, 4], [0.030, 0.026, 0.022, 0.018]),
-        ([5, 6, 7, 8], [0.022, 0.020, 0.018, 0.015]),
-        ([9, 10, 11, 12], [0.023, 0.021, 0.019, 0.016]),
-        ([13, 14, 15, 16], [0.021, 0.019, 0.017, 0.014]),
-        ([17, 18, 19, 20], [0.019, 0.017, 0.015, 0.012]),
-    ]
-    /// The palm's outline, wrist first, with the thumb's base in it (the web of the hand).
-    private static let palmOutline = [0, 1, 2, 5, 9, 13, 17]
+    private static let fingerJoints = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]]
+    /// Each finger's half-width at its joints, in the drawing's units (the slender hand).
+    private static let radii: [[Float]] = [[10.5, 9.8, 8.8, 7.6], [8.6, 8.1, 7.4, 6.6], [9, 8.5, 7.8, 7], [8.4, 7.9, 7.2, 6.5], [7.2, 6.8, 6.2, 5.5]]
+        .map { $0.map { $0 * 0.82 } }
+
+    /// The hand's own axes: s across the palm toward the little finger, u from the wrist to the
+    /// knuckles, and the size of one drawing unit in metres.
+    private struct Frame {
+        var s: SIMD3<Float>, u: SIMD3<Float>, eye: SIMD3<Float>, unit: Float
+        func at(_ p: SIMD3<Float>, _ dx: Float, _ dy: Float) -> SIMD3<Float> { p + s * (dx * unit) - u * (dy * unit) }
+    }
+
+    private mutating func tri(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ ca: SIMD4<Float>, _ cb: SIMD4<Float>, _ cc: SIMD4<Float>) {
+        vertices += [OverlayVertex(position: a, color: ca), OverlayVertex(position: b, color: cb), OverlayVertex(position: c, color: cc)]
+    }
+
+    /// A closed outline filled as a fan from `centre`, grown outward by `grow` metres.
+    private mutating func fan(_ points: [SIMD3<Float>], centre: SIMD3<Float>, grow: Float, eye: SIMD3<Float>, color: SIMD4<Float>, fade: (SIMD3<Float>) -> Float = { _ in 1 }) {
+        let n = points.count
+        guard n > 2 else { return }
+        var grown = points
+        if grow > 0 {
+            for i in 0..<n {
+                let p = points[i]
+                let tangent = points[(i + 1) % n] - points[(i + n - 1) % n]
+                var normal = simd_cross(tangent, eye - p)
+                let length = simd_length(normal)
+                guard length > 1e-9 else { continue }
+                normal /= length
+                if simd_dot(normal, p - centre) < 0 { normal = -normal }
+                grown[i] = p + normal * grow
+            }
+        }
+        let cc = color * SIMD4(1, 1, 1, fade(centre))
+        for i in 0..<n {
+            let a = grown[i], b = grown[(i + 1) % n]
+            tri(centre, a, b, cc, color * SIMD4(1, 1, 1, fade(points[i])), color * SIMD4(1, 1, 1, fade(points[(i + 1) % n])))
+        }
+    }
+
+    private static func cubic(_ p0: SIMD3<Float>, _ c1: SIMD3<Float>, _ c2: SIMD3<Float>, _ p3: SIMD3<Float>, steps: Int = 8) -> [SIMD3<Float>] {
+        (1...steps).map { k in
+            let t = Float(k) / Float(steps), m = 1 - t
+            return p0 * (m * m * m) + c1 * (3 * m * m * t) + c2 * (3 * m * t * t) + p3 * (t * t * t)
+        }
+    }
+
+    private static func quadratic(_ a: SIMD3<Float>, _ c: SIMD3<Float>, _ b: SIMD3<Float>, steps: Int = 6) -> [SIMD3<Float>] {
+        (0...steps).map { k in
+            let t = Float(k) / Float(steps), m = 1 - t
+            return a * (m * m) + c * (2 * m * t) + b * (t * t)
+        }
+    }
+
+    /// A finger's two sides at its joints (toward the little finger, toward the thumb), widened by `grow`.
+    private static func sides(_ j: [SIMD3<Float>], finger f: Int, frame: Frame, grow: Float) -> (pk: [SIMD3<Float>], th: [SIMD3<Float>], dirs: [SIMD3<Float>], sideways: [SIMD3<Float>]) {
+        let p = fingerJoints[f].map { j[$0] }
+        var pk: [SIMD3<Float>] = [], th: [SIMD3<Float>] = [], dirs: [SIMD3<Float>] = [], sideways: [SIMD3<Float>] = []
+        for i in 0..<4 {
+            let d = simd_normalize(p[min(i + 1, 3)] - p[max(i - 1, 0)])
+            var side = simd_cross(d, frame.eye - p[i])
+            let length = simd_length(side)
+            side = length > 1e-9 ? side / length : frame.s
+            if simd_dot(side, frame.s) < 0 { side = -side }
+            let w = radii[f][i] * frame.unit + grow
+            pk.append(p[i] + side * w)
+            th.append(p[i] - side * w)
+            dirs.append(d)
+            sideways.append(side)
+        }
+        return (pk, th, dirs, sideways)
+    }
+
+    /// One finger: a tapering body, a round tip ending at the fingertip, a round base in the palm.
+    private mutating func finger(_ j: [SIMD3<Float>], _ f: Int, frame: Frame, grow: Float, color: SIMD4<Float>) {
+        let p = Self.fingerJoints[f].map { j[$0] }
+        let (pk, th, dirs, sideways) = Self.sides(j, finger: f, frame: frame, grow: grow)
+        for i in 0..<3 {
+            tri(pk[i], pk[i + 1], th[i + 1], color, color, color)
+            tri(pk[i], th[i + 1], th[i], color, color, color)
+        }
+        func cap(_ c: SIMD3<Float>, along: SIMD3<Float>, side: SIMD3<Float>, radius: Float) {
+            var arc: [SIMD3<Float>] = []
+            for k in 0...12 {
+                let a = Float.pi * Float(k) / 12
+                arc.append(c + side * (cos(a) * radius) + along * (sin(a) * radius))
+            }
+            for k in 0..<12 { tri(c, arc[k], arc[k + 1], color, color, color) }
+        }
+        let tipRadius = Self.radii[f][3] * frame.unit
+        cap(p[3] - dirs[3] * (tipRadius * 0.75), along: dirs[3], side: sideways[3], radius: tipRadius + grow)
+        cap(p[0], along: -dirs[0], side: sideways[0], radius: Self.radii[f][0] * frame.unit + grow)
+    }
+
+    /// The palm, the wrist and the start of the forearm, as one outline (the approved drawing).
+    private static func palmOutline(_ j: [SIMD3<Float>], frame f: Frame) -> [SIMD3<Float>] {
+        let a = f.at(j[5], -radii[1][0], 2), b = f.at(j[17], radii[4][0], 2)
+        let wl = f.at(j[0], -17, -6), wr = f.at(j[0], 17, -6)
+        let fl = f.at(wl, 0, 68), fr = f.at(wr, 0, 68)
+        let e1 = f.at(j[1], -6, 0)
+        var points = [a]
+        points += cubic(a, f.at(a, -3, 20), f.at(j[1], -4, -14), e1)
+        points += cubic(e1, f.at(j[1], -7, 8), f.at(wl, -3, -6), wl)
+        points += cubic(wl, f.at(wl, 2, 10), f.at(wl, 2, 28), fl)
+        points += cubic(fr, f.at(wr, -2, 28), f.at(wr, -2, 10), wr)
+        points += cubic(wr, f.at(wr, 10, -18), f.at(b, 6, 22), b)
+        points += cubic(b, f.at(b, -6, -14), f.at(a, 10, -12), a, steps: 10).dropLast()
+        return points
+    }
 
     mutating func addGlove(_ hand: TrackedHandState, eye: SIMD3<Float>) {
         let j = hand.joints
         guard j.count == HandGeometry.jointCount else { return }
-        let fill = Self.fillColor
-        // The palm: a fan from its middle, at full glass strength (the soft mode's centre).
-        let middle = Self.palmOutline.reduce(SIMD3<Float>.zero) { $0 + j[$1] } / Float(Self.palmOutline.count)
-        let centre = SIMD2<Float>(0.5, 2)
-        for k in 0..<Self.palmOutline.count {
-            let a = j[Self.palmOutline[k]], b = j[Self.palmOutline[(k + 1) % Self.palmOutline.count]]
-            vertices += [OverlayVertex(position: middle, color: fill, uv: centre), OverlayVertex(position: a, color: fill, uv: centre),
-                         OverlayVertex(position: b, color: fill, uv: centre)]
+        let knuckles = (j[5] + j[9] + j[13] + j[17]) / 4
+        let up = knuckles - j[0]
+        let handSize = simd_length(j[9] - j[0])
+        guard simd_length(up) > 1e-4, handSize > 1e-4 else { return }
+        let u = simd_normalize(up)
+        var across = j[17] - j[5]
+        across -= u * simd_dot(across, u)
+        guard simd_length(across) > 1e-5 else { return }
+        let frame = Frame(s: simd_normalize(across), u: u, eye: eye, unit: handSize / 84)
+        // Below the wrist the glass fades out over the forearm.
+        let wrist = j[0]
+        let fade: (SIMD3<Float>) -> Float = { p in
+            let below = simd_dot(wrist - p, u) / frame.unit
+            return min(max(1 - (below - 8) / 52, 0), 1)
         }
-        for finger in Self.fingers {
-            // The glass of the finger and a round dot at each knuckle so the bends are smooth.
-            for s in 0..<3 {
-                addSoftBone(j[finger.joints[s]], j[finger.joints[s + 1]], width: finger.widths[s] * 1.2, eye: eye, color: fill)
+        let palm = Self.palmOutline(j, frame: frame)
+        let palmCentre = frame.at(j[0], 0, -40)
+
+        let start = vertices.count
+        // The glass, then the outline and its glow as slightly larger copies (only their rims show).
+        for (grow, color) in [(Float(0), Self.fillColor), (0.0013, Self.lineColor), (0.0045, Self.glowColor)] {
+            fan(palm, centre: palmCentre, grow: grow, eye: eye, color: color, fade: fade)
+            let all = (0..<5).map { Self.sides(j, finger: $0, frame: frame, grow: grow) }
+            // The skin between the fingers: a soft U a third of the way up.
+            for i in 1..<4 {
+                let a = simd_mix(all[i].pk[0], all[i].pk[1], SIMD3(repeating: 0.32))
+                let b = simd_mix(all[i + 1].th[0], all[i + 1].th[1], SIMD3(repeating: 0.32))
+                let valley = frame.at((a + b) / 2, 0, 2.2) - u * grow
+                let curve = Self.quadratic(a, valley, b)
+                let web = [j[Self.fingerJoints[i][0]]] + curve + [j[Self.fingerJoints[i + 1][0]]]
+                let centre = (j[Self.fingerJoints[i][0]] + j[Self.fingerJoints[i + 1][0]] + valley) / 3
+                fan(web, centre: centre, grow: 0, eye: eye, color: color)
             }
-            for s in 1..<4 {
-                addDot(j[finger.joints[s]], size: finger.widths[s] * 1.15, eye: eye, color: fill * SIMD4(1, 1, 1, 0.7))
-            }
-            // The outline: a thin bright line down each side, joined round the tip.
-            var left: [SIMD3<Float>] = [], right: [SIMD3<Float>] = []
-            for s in 0..<4 {
-                let p = j[finger.joints[s]]
-                let from = j[finger.joints[max(s - 1, 0)]], to = j[finger.joints[min(s + 1, 3)]]
-                var side = simd_cross(to - from, eye - p)
-                let length = simd_length(side)
-                side = length > 1e-6 ? side / length * (finger.widths[s] * 0.5) : .zero
-                left.append(p - side)
-                right.append(p + side)
-            }
-            for s in 0..<3 {
-                addSoftBone(left[s], left[s + 1], width: 0.0032, eye: eye, color: Self.edgeColor)
-                addSoftBone(right[s], right[s + 1], width: 0.0032, eye: eye, color: Self.edgeColor)
-            }
-            let tip = j[finger.joints[3]], before = j[finger.joints[2]]
-            let ahead = simd_normalize(tip - before) * (finger.widths[3] * 0.55)
-            addSoftBone(left[3], tip + ahead, width: 0.0032, eye: eye, color: Self.edgeColor)
-            addSoftBone(tip + ahead, right[3], width: 0.0032, eye: eye, color: Self.edgeColor)
-            // The creases across the finger at its two inner joints.
-            for s in 1...2 {
-                addSoftBone(left[s] * 0.7 + right[s] * 0.3, left[s] * 0.3 + right[s] * 0.7, width: 0.003, eye: eye, color: Self.creaseColor)
-            }
+            // The thumb's web, down to the index finger's base.
+            let ta = simd_mix(all[0].pk[1], all[0].pk[2], SIMD3(repeating: 0.25))
+            let tb = simd_mix(all[1].th[0], all[1].th[1], SIMD3(repeating: 0.22))
+            let thumbWeb = [j[1]] + Self.quadratic(ta, frame.at(ta, 14, 14) - u * grow, tb) + [j[5], j[0]]
+            fan(thumbWeb, centre: thumbWeb.reduce(SIMD3<Float>.zero, +) / Float(thumbWeb.count), grow: 0, eye: eye, color: color)
+            for f in 0..<5 { finger(j, f, frame: frame, grow: grow, color: color) }
         }
-        // The hand's own outline round the palm.
-        for k in 0..<Self.palmOutline.count {
-            let a = j[Self.palmOutline[k]], b = j[Self.palmOutline[(k + 1) % Self.palmOutline.count]]
-            addSoftBone(a, b, width: 0.003, eye: eye, color: SIMD4(0.55, 0.97, 1.0, 0.45))
+        maskRanges.append(start..<vertices.count)
+
+        // The creases across each finger at its two inner joints.
+        for f in 0..<5 {
+            let (pk, th, _, _) = Self.sides(j, finger: f, frame: frame, grow: 0)
+            for i in 1...2 {
+                addSoftBone(simd_mix(pk[i], th[i], SIMD3(repeating: 0.22)), simd_mix(pk[i], th[i], SIMD3(repeating: 0.78)), width: 0.0028, eye: eye, color: Self.creaseColor)
+            }
         }
         // The skeleton: thin lines and glowing dots.
         for (a, b) in HandGeometry.bones {
-            addSoftBone(j[a], j[b], width: 0.0028, eye: eye, color: Self.skeletonColor)
+            addSoftBone(j[a], j[b], width: 0.0026, eye: eye, color: Self.skeletonColor)
         }
         for (i, joint) in j.enumerated() {
             let tip = i == 4 || i == 8 || i == 12 || i == 16 || i == 20
-            var size: Float = tip ? 0.011 : 0.008
+            var size: Float = tip ? 0.010 : 0.0075
             var color = Self.dotColor
             if hand.pinched, i == HandGeometry.thumbTip || i == HandGeometry.indexTip {
-                size = 0.016
+                size = 0.015
                 color = SIMD4(1, 1, 1, 1)
             }
-            addDot(joint, size: size * 2.2, eye: eye, color: SIMD4(0.5, 0.95, 1.0, 0.35))
+            addDot(joint, size: size * 2.2, eye: eye, color: SIMD4(0.5, 0.95, 1.0, 0.3))
             addDot(joint, size: size, eye: eye, color: color)
         }
         if hand.pinched {
-            addDot(hand.pinchPoint, size: 0.03, eye: eye, color: SIMD4(0.7, 1.0, 1.0, 0.6))
+            addDot(hand.pinchPoint, size: 0.028, eye: eye, color: SIMD4(0.7, 1.0, 1.0, 0.55))
         }
     }
 }
