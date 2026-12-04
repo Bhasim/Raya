@@ -387,6 +387,10 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
             return .cancel
         }
         if scheme.isEmpty || Self.webSchemes.contains(scheme) { return Self.allowWithoutAppLink }
+        // The start page is a file inside the app: the rule above had left it out, so the
+        // browser opened on a blank page (log "a file: link was not opened", phone round 11).
+        if scheme == "file", let path = navigationAction.request.url?.standardizedFileURL.path,
+           path.hasPrefix(Bundle.main.bundleURL.standardizedFileURL.path) { return .allow }
         log("[WebXR] Kept in the browser: a \(scheme): link was not opened")
         return .cancel
     }
