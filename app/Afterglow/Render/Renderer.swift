@@ -641,7 +641,7 @@ final class Renderer {
         let margin: Float = 0.012
         let hw = width / 2 + margin, hh = height / 2 + margin
         let radius = min(0.045, min(hw, hh) * 0.3)
-        // The rounded rectangle, corner by corner, then cut into short pieces so the sweep is smooth.
+        // The rounded rectangle, corner by corner.
         var corners: [SIMD3<Float>] = []
         let signs: [(Float, Float)] = [(1, 1), (-1, 1), (-1, -1), (1, -1)]
         for (k, s) in signs.enumerated() {
@@ -651,23 +651,33 @@ final class Renderer {
                 corners.append(cc + r * (radius * cos(angle)) + u * (radius * sin(angle)))
             }
         }
-        var ring: [SIMD3<Float>] = []
-        for i in 0..<corners.count {
-            let a = corners[i], b = corners[(i + 1) % corners.count]
-            let pieces = max(1, Int((simd_length(b - a) / 0.04).rounded(.up)))
-            for p in 0..<pieces { ring.append(a + (b - a) * (Float(p) / Float(pieces))) }
+        // One continuous flat band in the window's plane: a crisp line and a glow fading outward.
+        // It was ~100 short soft ribbons turned to the eye, whose overlapping ends made bright
+        // beads that twinkled as the window moved, read as an electric flicker (phone round 9).
+        let n = corners.count
+        let paneNormal = simd_normalize(simd_cross(r, u))
+        var outward: [SIMD3<Float>] = []
+        for i in 0..<n {
+            let tangent = corners[(i + 1) % n] - corners[(i + n - 1) % n]
+            var o = simd_normalize(simd_cross(tangent, paneNormal))
+            if simd_dot(o, corners[i] - c) < 0 { o = -o }
+            outward.append(o)
         }
-        var lengths: [Float] = [0]
-        for i in 0..<ring.count { lengths.append(lengths[i] + simd_length(ring[(i + 1) % ring.count] - ring[i])) }
-        let total = lengths[ring.count]
-        guard total > 0 else { return }
-        // Light cyan neon, steady: the breathing read as an electric flicker while moving a
-        // window (phone round 7, 2026-12-04).
-        let breathe: Float = 0.9
-        for i in 0..<ring.count {
-            let a = ring[i], b = ring[(i + 1) % ring.count]
-            overlay.addSoftBone(a, b, width: 0.075, eye: eye, color: SIMD4(0.45, 0.88, 1.0, 0.26 * strength * breathe))
-            overlay.addSoftBone(a, b, width: 0.018, eye: eye, color: SIMD4(0.72, 0.98, 1.0, 0.95 * strength * breathe))
+        let line: Float = 0.006, glow: Float = 0.03
+        let lineColor = SIMD4<Float>(0.72, 0.98, 1.0, 0.9 * strength)
+        let glowColor = SIMD4<Float>(0.45, 0.88, 1.0, 0.3 * strength)
+        let clear = SIMD4<Float>(0.45, 0.88, 1.0, 0)
+        // A hair in front of the window so the band is not lost in it.
+        let lift = paneNormal * (simd_dot(eye - c, paneNormal) >= 0 ? 0.002 : -0.002)
+        for i in 0..<n {
+            let k = (i + 1) % n
+            let a0 = corners[i] + lift, b0 = corners[k] + lift
+            let a1 = a0 + outward[i] * line, b1 = b0 + outward[k] * line
+            let a2 = a1 + outward[i] * glow, b2 = b1 + outward[k] * glow
+            overlay.addTriangle(a0, a1, b1, lineColor, lineColor, lineColor)
+            overlay.addTriangle(a0, b1, b0, lineColor, lineColor, lineColor)
+            overlay.addTriangle(a1, a2, b2, glowColor, clear, clear)
+            overlay.addTriangle(a1, b2, b1, glowColor, clear, glowColor)
         }
     }
 
