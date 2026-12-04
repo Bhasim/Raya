@@ -359,11 +359,17 @@
     var gx = p.x + p.offx, gy = p.y + p.offy;
     var control = t.closest ? t.closest('button,a[href],input,select,textarea,[role="slider"],[role="link"]') : null;
     if (!control) {
-      var vids = document.querySelectorAll('video');
-      for (var vi = 0; vi < vids.length; vi++) {
-        var vr = vids[vi].getBoundingClientRect();
-        if (vr.width < 80 || vr.height < 60 || gx < vr.left || gx > vr.right || gy < vr.top || gy > vr.bottom) continue;
-        var vid = vids[vi];
+      // The video whose player the press is in: the nearest box round the pressed element that
+      // holds a video (YouTube's video element is not always where its picture is drawn).
+      var vid = null;
+      for (var anc = t, up = 0; anc && anc.querySelector && up < 12 && !vid; anc = anc.parentElement, up++) {
+        var inside = anc.tagName === 'VIDEO' ? anc : anc.querySelector('video');
+        if (!inside) continue;
+        var ar = anc.getBoundingClientRect();
+        if (ar.width >= 80 && ar.height >= 60 && gx >= ar.left && gx <= ar.right && gy >= ar.top && gy <= ar.bottom) vid = inside;
+        break;
+      }
+      if (vid) {
         if (vid.paused) { var pr = vid.play(); if (pr && pr.catch) pr.catch(function () {}); } else vid.pause();
         say('video', true, vid.paused ? 'paused' : 'playing');
         return;
