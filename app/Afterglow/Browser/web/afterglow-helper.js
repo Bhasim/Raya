@@ -365,8 +365,11 @@
       for (var anc = t, climb = 0; anc && anc.querySelector && climb < 12 && !vid; anc = anc.parentElement, climb++) {
         var inside = anc.tagName === 'VIDEO' ? anc : anc.querySelector('video');
         if (!inside) continue;
-        var ar = anc.getBoundingClientRect();
-        if (ar.width >= 80 && ar.height >= 60 && gx >= ar.left && gx <= ar.right && gy >= ar.top && gy <= ar.bottom) vid = inside;
+        var ar = anc.getBoundingClientRect(), vr = inside.getBoundingClientRect();
+        // Only the player's own box: a box round the whole page also holds the video, and took
+        // every press on the thumbnails beside it for play/pause (phone round 10).
+        var playerSized = vr.width * vr.height > 0 && ar.width * ar.height <= vr.width * vr.height * 1.6;
+        if (playerSized && ar.width >= 80 && ar.height >= 60 && gx >= ar.left && gx <= ar.right && gy >= ar.top && gy <= ar.bottom) vid = inside;
         break;
       }
       if (vid) {
@@ -433,21 +436,77 @@
   // Scrolls whatever is under the gaze. Most sites now put their content in an inner scroller,
   // and window.scrollBy does not move those at all -- which looked like a page that would not
   // scroll, and left every link below the fold unreachable.
+  //
+  // A feed that snaps one item at a time (scroll-snap) is moved a whole item per gesture, and a
+  // page that does not scroll at all from here (TikTok's feed moves only under a finger) gets a
+  // finger drag acted out instead: press, move with the hand, release (phone round 10).
+  var drag = null, snapAt = 0, snapSum = 0, snapLast = 0;
+  function endDrag() {
+    if (!drag) return;
+    var d = drag; drag = null;
+    fire(d.el, 'touchend', d.x, d.y, true);
+    fire(d.el, 'pointerup', d.x, d.y, true);
+  }
+  function fire(el, type, x, y, ending) {
+    try {
+      if (type.indexOf('touch') === 0 && window.Touch && window.TouchEvent) {
+        var touch = new Touch({ identifier: 7, target: el, clientX: x, clientY: y, pageX: x + scrollX, pageY: y + scrollY,
+                                screenX: x, screenY: y, radiusX: 8, radiusY: 8, force: 0.5 });
+        var list = ending ? [] : [touch];
+        el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true,
+          touches: list, targetTouches: list, changedTouches: [touch] }));
+      } else {
+        el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7,
+          pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, buttons: ending ? 0 : 1 }));
+      }
+    } catch (e) { /* this kind of event cannot be made here */ }
+  }
   window.__afterglowScroll = function (u, v, dx, dy) {
     var p = pick(u, v);
     var node = p ? p.el : null;
+    var now = Date.now();
+    if (drag) {
+      // Carry on the drag already started: the finger follows the hand.
+      drag.x -= dx; drag.y -= dy;
+      fire(drag.el, 'touchmove', drag.x, drag.y, false);
+      fire(drag.el, 'pointermove', drag.x, drag.y, false);
+      clearTimeout(drag.timer);
+      drag.timer = setTimeout(endDrag, 180);
+      return;
+    }
     for (var depth = 0; node && depth < 12; node = node.parentElement, depth++) {
       if (node === document.body || node === document.documentElement) break;
       var style = null;
       try { style = getComputedStyle(node); } catch (e) { break; }
       var over = style.overflowY;
       if ((over === 'auto' || over === 'scroll') && node.scrollHeight > node.clientHeight + 1) {
+        if ((style.scrollSnapType || '').indexOf('y') >= 0) {
+          // One item per gesture: gather the hand's movement, then move a whole item.
+          if (now - snapLast > 400) snapSum = 0;
+          snapLast = now;
+          snapSum += dy;
+          if (Math.abs(snapSum) > 60 && now - snapAt > 700) {
+            snapAt = now; snapSum = 0;
+            node.scrollBy({ top: (dy > 0 ? 1 : -1) * node.clientHeight, behavior: 'smooth' });
+          }
+          return;
+        }
         var was = node.scrollTop;
         node.scrollTop += dy;
         if (node.scrollTop !== was) return;
       }
     }
+    var beforeY = window.scrollY, beforeX = window.scrollX;
     window.scrollBy(dx, dy);
+    if (window.scrollY !== beforeY || window.scrollX !== beforeX || !p) return;
+    // Nothing moved: act out a finger drag from the point under the gaze.
+    drag = { el: p.el, x: p.x + p.offx, y: p.y + p.offy, timer: 0 };
+    fire(drag.el, 'touchstart', drag.x, drag.y, false);
+    fire(drag.el, 'pointerdown', drag.x, drag.y, false);
+    drag.x -= dx; drag.y -= dy;
+    fire(drag.el, 'touchmove', drag.x, drag.y, false);
+    fire(drag.el, 'pointermove', drag.x, drag.y, false);
+    drag.timer = setTimeout(endDrag, 180);
   };
 
   function tell(body) {
