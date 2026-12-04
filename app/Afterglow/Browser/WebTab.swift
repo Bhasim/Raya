@@ -57,8 +57,15 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
         progressObservation = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
             MainActor.assumeIsolated { guard let self else { return }; self.progress = view.isLoading ? view.estimatedProgress : 1; self.onChange?(self) }
         }
-        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1 Afterglow"
+        webView.customUserAgent = Self.phoneUserAgent
     }
+
+    /// Safari on an iPhone, which pages are laid out for.
+    static let phoneUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1 Afterglow"
+    /// Sites that turn phones away and work as on a computer: the tab switches to the computer's
+    /// user agent there and back after (phone round 12, WhatsApp Web typed into the bar).
+    private static let computerHosts: Set<String> = ["web.whatsapp.com"]
+    private var computerForHost = false
 
     func load(_ url: URL) {
         webView.load(URLRequest(url: url))
@@ -379,6 +386,23 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     // fb:, intent:, itms-apps:) are dropped instead of leaving the app (the fifth phone round).
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         let scheme = navigationAction.request.url?.scheme?.lowercased() ?? ""
+        if navigationAction.targetFrame?.isMainFrame == true, scheme == "https" || scheme == "http",
+           let host = navigationAction.request.url?.host?.lowercased() {
+            let wantsComputer = Self.computerHosts.contains(host)
+            if wantsComputer, webView.customUserAgent != Browser.desktopUserAgent {
+                webView.customUserAgent = Browser.desktopUserAgent
+                computerForHost = true
+                log("[WebXR] \(host) opens as on a computer")
+                webView.load(navigationAction.request)
+                return .cancel
+            }
+            if !wantsComputer, computerForHost {
+                webView.customUserAgent = Self.phoneUserAgent
+                computerForHost = false
+                webView.load(navigationAction.request)
+                return .cancel
+            }
+        }
         // TikTok answers a swipe from a visitor without its app by leaving for its "get the app"
         // page, which only tries to open the App Store and leaves the tab broken (phone round 11).
         if let target = navigationAction.request.url, let host = target.host?.lowercased(),

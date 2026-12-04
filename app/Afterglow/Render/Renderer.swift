@@ -118,6 +118,10 @@ final class Renderer {
         var scrolling = false
         var grabbed = false
         var seen: Double = 0
+        /// The window whose page it is: the browser's own, or a page window.
+        var target: WindowKind = .browser
+        /// That window's up, along which the hand's movement scrolls.
+        var up = SIMD3<Float>(0, 1, 0)
     }
     private var pageTouch: PageTouch?
     /// How far up or down the hand moves (metres) before a pinch on the page scrolls it.
@@ -330,6 +334,7 @@ final class Renderer {
                                       hasPosition: source.degreesOfFreedom == 6,
                                       screenPixels: SIMD2(screen.pixelWidth, screen.pixelHeight), renderScale: settings.renderScalePercent)
         let browser = Browser(device: device, config: config, textScalePercent: settings.textScalePercent)
+        browser.onCloseWindow = { [weak self] kind in self?.windows?.close(kind) }
         self.browser = browser
         chrome = ChromePanel(device: device)
         browser.open(in: uiWindow, head: lastHead, launchURL: settings.launchURL.flatMap { URL(string: WebBridge.normalizeAddress($0)) })
@@ -347,7 +352,7 @@ final class Renderer {
         guard let windows else { return }
         let aspect: Float
         switch kind {
-        case .browser: aspect = 1280.0 / 800.0
+        case .browser, .web2, .web3: aspect = 1280.0 / 800.0
         case .media, .files: aspect = 1.6
         case .games: aspect = 1600.0 / 760.0
         case .gameControls: aspect = 1600.0 / 300.0
@@ -358,6 +363,7 @@ final class Renderer {
         }
         // Music is a small remote, not a wall (owner, 2026-11-08: still giant).
         // The browser's bar stands above its chrome, so it hangs lower for the whole to stay centred.
+        let isNew = windows.window(kind) == nil
         let window = windows.open(kind, head: lastHead, aspect: aspect, width: kind == .music ? 1.0 : nil, headroom: kind == .browser ? 0.26 : 0)
         switch kind {
         case .browser:
@@ -415,13 +421,24 @@ final class Renderer {
             games?.music = music
         case .settings, .home, .gameControls:
             break
+        case .web2, .web3:
+            // A new page window: the smallest size, its page already moved out of the browser.
+            guard isNew else { break }
+            window.sizeIndex = 0
+            window.pane.widthMeters = AppWindow.widths[0]
+            window.layoutBar()
+            window.placeBar()
         }
         log("[Home] Opened \(kind.rawValue)")
     }
 
     private func windowClosed(_ kind: WindowKind) {
         switch kind {
-        case .browser: settings.browserOpen = false; closeBrowser()
+        case .browser:
+            // The page windows are the browser's: they close with it.
+            for page in WindowKind.pageWindows where windows?.window(page) != nil { windows?.close(page) }
+            settings.browserOpen = false; closeBrowser()
+        case .web2, .web3: browser?.closeDetached(kind)
         case .media, .files: media?.close(); media = nil
         case .games: games = nil; gridColor = SIMD4(0, 0, 0, 0)
         case .places: places = nil
@@ -664,11 +681,11 @@ final class Renderer {
         touch.seen = time
         if grab.phase == .grabbed { touch.grabbed = true }
         guard let hand = tracked.first(where: \.pinched) else {
-            if !touch.scrolling && !touch.grabbed { browser.click(at: touch.uv) }
+            if !touch.scrolling && !touch.grabbed { browser.click(at: touch.uv, in: touch.target) }
             pageTouch = nil
             return
         }
-        let along = simd_dot(hand.pinchPoint - touch.start, browser.window.up)
+        let along = simd_dot(hand.pinchPoint - touch.start, touch.up)
         if !touch.scrolling, !touch.grabbed, abs(along) > Self.scrollStart {
             touch.scrolling = true
             touch.lastAlong = along
@@ -678,7 +695,7 @@ final class Renderer {
             let step = along - touch.lastAlong
             if abs(step) > 0.0005 {
                 touch.lastAlong = along
-                browser.scroll(at: touch.uv, dy: step / Self.metresPerScreen * browser.viewportHeight)
+                browser.scroll(at: touch.uv, dy: step / Self.metresPerScreen * browser.viewportHeight(in: touch.target), in: touch.target)
             }
         }
         pageTouch = touch
@@ -1488,6 +1505,8 @@ final class Renderer {
                     if let music { music.panel.pane = w.pane }
                 case .home:
                     if let home { home.panel.pane = w.pane }
+                case .web2, .web3:
+                    break
                 }
                 // A media viewer with its controls hidden hides its bar too.
                 let barHidden = (w.kind == .media || w.kind == .files) && (media?.controlsHidden ?? false) && media?.screen == .viewing
@@ -1790,6 +1809,40 @@ final class Renderer {
                 addReticle(at - forward * 0.01, hot: true, eye: origin)
             }
         }
+        // The page windows (tabs moved out beside the browser): their pictures, the gaze on them,
+        // and a pinch on them, which taps, scrolls or holds as on the browser's own page.
+        if let browser, let windows, !lockedNow, !browser.isImmersive {
+            let origin = pointerOrigin
+            let forward = pointerDirection
+            // The browser's own bar and keyboard, and its page when nearer, come first.
+            let onBrowserPanels = chrome?.panel.pane.hit(origin: origin, direction: forward) != nil
+                || ((browser.keyboardShown || browser.fieldFocused) && keyboard?.panel.pane.hit(origin: origin, direction: forward) != nil)
+            let mainHit = windows.window(.browser)?.minimized == false ? browser.window.hit(origin: origin, direction: forward) : nil
+            var nearest: (kind: WindowKind, uv: SIMD2<Float>, point: SIMD3<Float>, up: SIMD3<Float>)?
+            for (slot, kind) in WindowKind.pageWindows.enumerated() {
+                guard let w = windows.window(kind), !w.minimized, let tab = browser.tab(in: kind) else { continue }
+                if let texture = tab.texture { quads.append((nil, texture, SIMD4(1, 1, 1, 1), 31 + slot)) }
+                let site = WebBridge.shorten(tab.url?.absoluteString ?? "")
+                w.customTitle = site.isEmpty ? nil : String(site.prefix(28))
+                guard !onBrowserPanels, let hit = w.pane.hit(origin: origin, direction: forward) else { continue }
+                let distance = simd_distance(origin, hit.point)
+                if let mainHit, simd_distance(origin, mainHit.point) < distance { continue }
+                if let n = nearest, simd_distance(origin, n.point) < distance { continue }
+                nearest = (kind, hit.uv, hit.point, w.pane.up)
+            }
+            for kind in WindowKind.pageWindows { browser.hover(kind, uv: nearest?.kind == kind ? nearest?.uv : nil, time: t2) }
+            browser.lookedAt = nearest?.kind
+            if let nearest {
+                if select, !plainSelect, let hand = tracked.first(where: \.pinched) {
+                    pageTouch = PageTouch(start: hand.pinchPoint, uv: nearest.uv, seen: t2, target: nearest.kind, up: nearest.up)
+                    select = false
+                } else if select {
+                    browser.click(at: nearest.uv, in: nearest.kind)
+                    select = false
+                }
+                addReticle(nearest.point - forward * 0.01, hot: true, eye: origin)
+            }
+        }
         if let browser, let chrome, let keyboard, windows?.window(.browser)?.minimized == false, !lockedNow {
             // The gaze on the panels, before the page: a panel under the gaze takes the select.
             let origin = pointerOrigin
@@ -1812,14 +1865,13 @@ final class Renderer {
             // moves up or down first, a move of the window if it is held still (phone round 12).
             var pageTap = pageSelect
             if pageSelect, !plainSelect, let hand = tracked.first(where: \.pinched), let start = browser.window.gaze(from: pointerHead) {
-                pageTouch = PageTouch(start: hand.pinchPoint, uv: start.uv, seen: t2)
+                pageTouch = PageTouch(start: hand.pinchPoint, uv: start.uv, seen: t2, target: .browser, up: browser.window.up)
                 pageTap = false
             }
             let gaze = browser.frame(head: pointerHead, hands: tracked, select: pageTap || (select && browser.isImmersive), plainSelect: plainSelect, time: predictTo,
                                      deltaTime: frameDt,
                                      eyeAboveFloor: (source as? ARController)?.room.floorHeight.map { pointerHead.columns.3.y - $0 },
                                      room: (source as? ARController)?.room)
-            followPageTouch(browser: browser, tracked: tracked, time: t2)
             if !browser.isImmersive {
                 chrome.update(browser: browser)
                 chrome.render(typing: !browser.typed.isEmpty)
@@ -1839,9 +1891,10 @@ final class Renderer {
                     reticleAt = origin + forward * 1.3
                 }
                 let hot = panelHit != nil || gaze != nil
-                addReticle(reticleAt - forward * 0.01, hot: hot, eye: eyeMid)
+                if hot || !reticleThisFrame { addReticle(reticleAt - forward * 0.01, hot: hot, eye: eyeMid) }
             }
         }
+        if let browser { followPageTouch(browser: browser, tracked: tracked, time: t2) }
         var quadBuffer: MTLBuffer?
         if lockedNow, let t = lock?.panel.texture { toolbarQuads.append((t, 23)) }
         for (texture, slot) in toolbarQuads { quads.append((nil, texture, SIMD4(1, 1, 1, 1), slot)) }
@@ -1872,6 +1925,9 @@ final class Renderer {
             vertices += toolbar?.tray.pane.quad ?? BrowserWindow().quad         // 28
             vertices += raya?.panel.pane.quad ?? BrowserWindow().quad           // 29
             vertices += statusChip?.panel.pane.quad ?? BrowserWindow().quad     // 30
+            for kind in WindowKind.pageWindows {                                 // 31, 32: page windows
+                if let w = windows?.window(kind), !w.minimized { vertices += w.pane.quad } else { vertices += BrowserWindow().quad }
+            }
             while quadBuffers.count < 3 { quadBuffers.append(device.makeBuffer(length: 65536, options: .storageModeShared)!) }
             quadBufferIndex = (quadBufferIndex + 1) % quadBuffers.count
             let buffer = quadBuffers[quadBufferIndex]
@@ -2211,6 +2267,9 @@ extension Renderer {
         }
         switch id {
         case "new": browser.newTab(private: false, url: nil)
+        case "newwindow":
+            // The current tab into a window of its own, hung beside the others.
+            if let kind = browser.detachCurrent() { launch(kind) }
         case "private": browser.newTab(private: true, url: nil)
         case "back": browser.back()
         case "forward": browser.forward()

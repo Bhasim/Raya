@@ -13,7 +13,8 @@ final class WebVideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked 
     /// The largest piece fetched for one request; AVPlayer asks again for the rest.
     private static let pieceBytes: Int64 = 1 << 20
 
-    let queue = DispatchQueue(label: "afterglow.web-video")
+    private static let queueName = "afterglow.web-video"
+    let queue = DispatchQueue(label: WebVideoLoader.queueName)
     private let realURL: URL
     private let headers: [String: String]
     private let session: URLSession

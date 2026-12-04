@@ -405,12 +405,17 @@ final class ChromePanel {
             buttons.append(.init(id: "yes", rect: CGRect(x: 0.68, y: row2, width: 0.15, height: h), label: String(localized: "Yes"), wide: true, style: .pill, accent: true))
             buttons.append(.init(id: "no", rect: CGRect(x: 0.84, y: row2, width: 0.15, height: h), label: String(localized: "No"), wide: true, style: .pill))
         } else {
+            // Four tabs fit before the page-window, close, new and private buttons.
             var tx: CGFloat = 0.01
             for (i, tab) in browser.tabs.prefix(4).enumerated() {
                 let label = String(WebBridge.shorten(tab.url?.absoluteString ?? String(localized: "Start")).prefix(12))
-                buttons.append(.init(id: "tab:\(i)", rect: CGRect(x: tx, y: row2, width: 0.19, height: h), label: label, wide: true,
+                buttons.append(.init(id: "tab:\(i)", rect: CGRect(x: tx, y: row2, width: 0.142, height: h), label: label, wide: true,
                                      icon: tab.isPrivate ? "eyeglasses" : nil, style: .pill, accent: i == browser.currentIndex))
-                tx += 0.195
+                tx += 0.147
+            }
+            // The tab into a window of its own, beside this one (phone round 12), while one is free.
+            if browser.detached.count < WindowKind.pageWindows.count {
+                buttons.append(.init(id: "newwindow", rect: CGRect(x: 0.60, y: row2, width: 0.095, height: h), label: String(localized: "New window"), icon: "macwindow.badge.plus", style: .round))
             }
             buttons.append(.init(id: "new", rect: CGRect(x: 0.80, y: row2, width: 0.095, height: h), label: String(localized: "New tab"), icon: "plus", style: .round))
             buttons.append(.init(id: "private", rect: CGRect(x: 0.90, y: row2, width: 0.095, height: h), label: String(localized: "Private tab"), icon: "eyeglasses", style: .round))
@@ -418,7 +423,7 @@ final class ChromePanel {
                 buttons.append(.init(id: "close", rect: CGRect(x: 0.80 - 0.1, y: row2, width: 0.095, height: h), label: String(localized: "Close tab"), icon: "xmark", style: .round))
             }
         }
-        panel.set(buttons: buttons, version: "chrome|\(address)|\(browser.tabs.count)|\(browser.currentIndex)|\(browser.prompt.map { "\($0)" } ?? "")|\(browser.handAccessHere.rawValue)|\(browser.placing)|\(browser.isBookmarked())|\(Int(progress * 20))")
+        panel.set(buttons: buttons, version: "chrome|\(address)|\(browser.tabs.count)|\(browser.detached.count)|\(browser.currentIndex)|\(browser.prompt.map { "\($0)" } ?? "")|\(browser.handAccessHere.rawValue)|\(browser.placing)|\(browser.isBookmarked())|\(Int(progress * 20))")
         lastAddress = address
     }
 

@@ -63,6 +63,37 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
     var current: WebTab? { tabs.indices.contains(currentIndex) ? tabs[currentIndex] : nil }
     var isOpen: Bool { !tabs.isEmpty }
 
+    /// Tabs moved out into windows of their own (WindowKind.web2, .web3), shown beside the
+    /// browser at the same time (phone round 12: YouTube on one side, Instagram on the other).
+    private(set) var detached: [WindowKind: WebTab] = [:]
+    /// The page window the gaze is on, refreshed at the full rate; the others at a third of it.
+    var lookedAt: WindowKind?
+    /// The page whose field takes the keyboard (the one last focused), else the current tab.
+    private weak var focusedTab: WebTab?
+    /// The page a login prompt is about.
+    private weak var promptTab: WebTab?
+    /// A page asked to close its window (window.close()) in a page window.
+    var onCloseWindow: ((WindowKind) -> Void)?
+    private var snapshotTick = 0
+    private var detachedHover: [WindowKind: Double] = [:]
+    private var detachedHoverOff: Set<WindowKind> = []
+
+    /// The window a tab is in: the browser's own, or a page window.
+    func kind(of tab: WebTab) -> WindowKind {
+        detached.first { $0.value === tab }?.key ?? .browser
+    }
+
+    /// The tab shown in a window.
+    func tab(in kind: WindowKind) -> WebTab? {
+        kind == .browser ? current : detached[kind]
+    }
+
+    /// The window whose field takes typing: where a field was last focused.
+    var focusedKind: WindowKind {
+        guard let focusedTab else { return .browser }
+        return kind(of: focusedTab)
+    }
+
     init(device: MTLDevice, config: WebBridge.Config, textScalePercent: Int) {
         self.device = device
         self.config = config
@@ -97,9 +128,16 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         window.place(ahead: head)
         snapshotTimer?.invalidate()
         snapshotTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 12.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.current?.snapshot() }
+            MainActor.assumeIsolated { self?.snapshotAll() }
         }
         log("[WebXR] Browser open: \(tabs.count) tabs, text scale \(textScalePercent)%")
+    }
+
+    /// The current tab every tick; a page window every tick while looked at, else every third.
+    private func snapshotAll() {
+        snapshotTick += 1
+        current?.snapshot()
+        for (kind, tab) in detached where kind == lookedAt || snapshotTick % 3 == 0 { tab.snapshot() }
     }
 
     func close() {
@@ -107,6 +145,8 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         snapshotTimer = nil
         if isImmersive { endSession() }
         for tab in tabs { tab.webView.removeFromSuperview() }
+        for tab in detached.values { tab.webView.removeFromSuperview() }
+        detached.removeAll()
         tabs.removeAll()
         veil.removeFromSuperview()
         persist()
@@ -180,6 +220,53 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         switchTab((currentIndex + 1) % tabs.count)
     }
 
+    // MARK: Page windows
+
+    /// Moves the current tab out into a window of its own; the browser goes on with its other
+    /// tabs (a start page if it had no other). Returns the window's kind, nil if both are in use.
+    func detachCurrent() -> WindowKind? {
+        guard !isImmersive, let tab = current else { return nil }
+        guard let kind = WindowKind.pageWindows.first(where: { detached[$0] == nil }) else {
+            log("[WebXR] No more than \(WindowKind.pageWindows.count) page windows")
+            return nil
+        }
+        tabs.remove(at: currentIndex)
+        detached[kind] = tab
+        // It stays in the veil: WebKit draws nothing for a view out of a window.
+        if tab.webView.superview !== veil { veil.addSubview(tab.webView) }
+        if tabs.isEmpty { newTab(private: tab.isPrivate, url: nil) } else { switchTab(min(currentIndex, tabs.count - 1)) }
+        log("[WebXR] Tab moved to its own window (\(kind.rawValue)): \(tab.url?.host ?? "start page")")
+        persistSoon()
+        return kind
+    }
+
+    /// A page window closed: its page goes with it.
+    func closeDetached(_ kind: WindowKind) {
+        guard let tab = detached.removeValue(forKey: kind) else { return }
+        tab.webView.removeFromSuperview()
+        if focusedTab === tab { focusedTab = nil; fieldFocused = false }
+        log("[WebXR] Page window closed (\(kind.rawValue))")
+        persistSoon()
+    }
+
+    /// The gaze on a page window: hovers its page and scrolls it at its top and bottom edges,
+    /// as the browser's own window does; nil when the gaze has left it.
+    func hover(_ kind: WindowKind, uv: SIMD2<Float>?, time: Double) {
+        guard let tab = detached[kind] else { return }
+        guard time - (detachedHover[kind] ?? 0) >= 1.0 / 12.0 else { return }
+        detachedHover[kind] = time
+        if let uv {
+            detachedHoverOff.remove(kind)
+            run(WebBridge.hover(uv.x, uv.y), in: tab)
+            let edge: Float = 0.12
+            if uv.y < edge { run(WebBridge.scroll(uv.x, uv.y, 0, -900 * (edge - uv.y) / edge / 12), in: tab) }
+            if uv.y > 1 - edge { run(WebBridge.scroll(uv.x, uv.y, 0, 900 * (uv.y - (1 - edge)) / edge / 12), in: tab) }
+        } else if !detachedHoverOff.contains(kind) {
+            detachedHoverOff.insert(kind)
+            run(WebBridge.hover(-1, -1), in: tab)
+        }
+    }
+
     private func loadStartPage(in tab: WebTab) {
         guard let page = WebBridge.startPage else { log("[WebXR] No start page in the bundle"); return }
         tab.webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
@@ -225,19 +312,23 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         run(WebBridge.scroll(0.5, 0.5, 0, dy))
     }
 
-    /// Scrolls whatever is at `uv` on the page by `dy` CSS pixels (a pinch dragged on the page).
-    func scroll(at uv: SIMD2<Float>, dy: Float) {
-        run(WebBridge.scroll(uv.x, uv.y, 0, dy))
+    /// Scrolls whatever is at `uv` on the page in `window` by `dy` CSS pixels (a pinch dragged on it).
+    func scroll(at uv: SIMD2<Float>, dy: Float, in window: WindowKind = .browser) {
+        guard let tab = tab(in: window) else { return }
+        run(WebBridge.scroll(uv.x, uv.y, 0, dy), in: tab)
     }
 
-    /// A tap at `uv` on the page: a pinch on the page that ended where it began.
-    func click(at uv: SIMD2<Float>) {
-        run(WebBridge.click(uv.x, uv.y))
-        log(String(format: "[WebXR] Click at (%.3f, %.3f)", uv.x, uv.y))
+    /// A tap at `uv` on the page in `window`: a pinch on it that ended where it began.
+    func click(at uv: SIMD2<Float>, in window: WindowKind = .browser) {
+        guard let tab = tab(in: window) else { return }
+        run(WebBridge.click(uv.x, uv.y), in: tab)
+        log(String(format: "[WebXR] Click at (%.3f, %.3f)%@", uv.x, uv.y, window == .browser ? "" : " in \(window.rawValue)"))
     }
 
-    /// The page's visible height in CSS pixels.
-    var viewportHeight: Float { Float(current?.webView.frame.height ?? 800) }
+    /// The visible height in CSS pixels of the page in `window`.
+    func viewportHeight(in window: WindowKind = .browser) -> Float {
+        Float(tab(in: window)?.webView.frame.height ?? 800)
+    }
 
     /// The page's text size, applied live from the settings or the bar's buttons. Never during a
     /// WebXR session: a frame change there made a player end its session (2026-11-07).
@@ -245,6 +336,7 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         guard percent != textScalePercent, !isImmersive else { return }
         textScalePercent = percent
         for tab in tabs { tab.setTextScale(percent: percent) }
+        for tab in detached.values { tab.setTextScale(percent: percent) }
         log("[WebXR] Text scale \(percent)%")
     }
     func toggleKeyboard() { keyboardShown.toggle() }
@@ -261,12 +353,12 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
     /// Text from the scene keyboard, a Bluetooth keyboard or dictation: into the page's focused
     /// field, else the address bar.
     func type(_ text: String) {
-        if fieldFocused { run(WebBridge.type(text)) } else { addressEdit.insert(text) }
+        if fieldFocused { run(WebBridge.type(text), in: focusedTab ?? current) } else { addressEdit.insert(text) }
     }
 
     func key(_ name: String) {
         if fieldFocused {
-            run(WebBridge.key(name))
+            run(WebBridge.key(name), in: focusedTab ?? current)
             return
         }
         switch name {
@@ -288,7 +380,7 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
                 log("[WebXR] Password for \(credential.host) \(ok ? "saved" : "not saved")")
             }
         case .fill(_, let credentials):
-            if yes, let first = credentials.first { run(WebBridge.fill(first.username, first.password)) }
+            if yes, let first = credentials.first { run(WebBridge.fill(first.username, first.password), in: promptTab ?? current) }
         case .hands(let host, let ar):
             // "Not now": the session goes ahead, with the head pose and a plain select only.
             log("[WebXR] \(host): hand positions \(yes ? "allowed" : "not allowed") for this session")
@@ -616,11 +708,21 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         // WKScriptMessage is delivered on the main thread; read its body there.
         MainActor.assumeIsolated {
             guard let body = message.body as? [String: Any], let event = body["event"] as? String else { return }
-            self.handle(event, body)
+            let webView = message.webView
+            let from = (self.tabs + Array(self.detached.values)).first { $0.webView === webView }
+            self.handle(event, body, from: from)
         }
     }
 
-    private func handle(_ event: String, _ body: [String: Any]) {
+    private func handle(_ event: String, _ body: [String: Any], from tab: WebTab? = nil) {
+        // A page window's page: its WebXR requests are not taken (a session fills the browser's
+        // own window), and its messages are logged with its window.
+        let window = tab.map { kind(of: $0) } ?? .browser
+        let mark = window == .browser ? "" : " [\(window.rawValue)]"
+        if window != .browser, event.hasPrefix("session") {
+            log("[WebXR] A page window's page asked for a WebXR session; open it in the browser's window for that")
+            return
+        }
         switch event {
         case "sessionrequest": sessionRequested(ar: body["mode"] as? String == "immersive-ar")
         case "sessionstart": beginSession(ar: body["mode"] as? String == "immersive-ar")
@@ -634,12 +736,13 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         case "console":
             let level = body["level"] as? String ?? "log"
             let text = body["text"] as? String ?? ""
-            log("[WebXR] page \(level): \(text.prefix(300))")
+            log("[WebXR] page\(mark) \(level): \(text.prefix(300))")
         case "credentials":
             guard let host = body["host"] as? String, let pass = body["pass"] as? String, !pass.isEmpty else { return }
             let user = body["user"] as? String ?? ""
             let credential = Credential(host: host, username: user, password: pass)
             if !CredentialStore.credentials(for: host).contains(credential) {
+                promptTab = tab
                 prompt = .save(credential)
                 log("[WebXR] Offering to save the password for \(host)")
             }
@@ -648,13 +751,16 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
             announcedHosts.insert(host)
             let saved = CredentialStore.credentials(for: host)
             if !saved.isEmpty {
+                promptTab = tab
                 prompt = .fill(host: host, credentials: saved)
                 log("[WebXR] Offering the saved login for \(host)")
             }
         case "focus":
             let has = (body["has"] as? Int ?? 0) != 0
+            // A field let go in one page does not take the keyboard from another's.
+            if !has, let tab, let focusedTab, tab !== focusedTab { return }
             fieldFocused = has
-            if has { keyboardShown = true } else { fieldBefore = ""; fieldAfter = "" }
+            if has { keyboardShown = true; focusedTab = tab } else { fieldBefore = ""; fieldAfter = "" }
         case "field":
             // Never logged: this is what the wearer is typing.
             let text = body["text"] as? String ?? ""
@@ -663,11 +769,11 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
             fieldBefore = String(decoding: units[0..<caret], as: UTF16.self)
             fieldAfter = String(decoding: units[caret...], as: UTF16.self)
         case "click":
-            log("[WebXR] page click: \(body["hit"] ?? "") \(body["note"] ?? "")")
+            log("[WebXR] page\(mark) click: \(body["hit"] ?? "") \(body["note"] ?? "")")
         case "typed", "key":
             if let note = body["note"] as? String { log("[WebXR] page \(event): \(note)") }
         case "close":
-            close()
+            if window != .browser { onCloseWindow?(window) } else { close() }
         default:
             break
         }
@@ -713,14 +819,17 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
     }
 
     private func persist() {
-        state.tabs = tabs.filter { !$0.isPrivate }.map { BrowserRecord(url: $0.url?.absoluteString ?? WebBridge.startPageAddress, title: $0.title) }
+        let pageWindows = WindowKind.pageWindows.compactMap { detached[$0] }
+        state.tabs = (tabs + pageWindows).filter { !$0.isPrivate }.map { BrowserRecord(url: $0.url?.absoluteString ?? WebBridge.startPageAddress, title: $0.title) }
             .map { $0.url.hasPrefix("file://") ? BrowserRecord(url: WebBridge.startPageAddress, title: "Start") : $0 }
         state.currentTab = currentIndex
         BrowserStore.save(state)
     }
 
-    private func run(_ script: String) {
-        current?.webView.evaluateJavaScript(script) { _, error in
+    private func run(_ script: String) { run(script, in: current) }
+
+    private func run(_ script: String, in tab: WebTab?) {
+        tab?.webView.evaluateJavaScript(script) { _, error in
             if let error, (error as NSError).code != WKError.javaScriptExceptionOccurred.rawValue {
                 // Pages without the shim (file errors, blank) raise; nothing to do.
             }

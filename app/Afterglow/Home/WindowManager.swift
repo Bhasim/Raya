@@ -5,6 +5,10 @@ import SwiftUI
 /// The kinds of window the app opens; each app is one, and several can be open at once.
 enum WindowKind: String, CaseIterable, Sendable {
     case home, browser, media, files, games, places, settings, music, gameControls
+    /// Browser pages moved out into windows of their own, to sit beside the browser (phone round 12).
+    case web2, web3
+    /// The windows a browser tab can be moved out into.
+    static let pageWindows: [WindowKind] = [.web2, .web3]
     var title: String {
         switch self {
         case .home: return "Raya"
@@ -16,6 +20,7 @@ enum WindowKind: String, CaseIterable, Sendable {
         case .settings: return String(localized: "Settings")
         case .music: return String(localized: "Music")
         case .gameControls: return String(localized: "Controls")
+        case .web2, .web3: return String(localized: "Browser")
         }
     }
     var icon: String {
@@ -29,6 +34,7 @@ enum WindowKind: String, CaseIterable, Sendable {
         case .settings: return "⚙"
         case .music: return "🎵"
         case .gameControls: return "🎛"
+        case .web2, .web3: return "🌐"
         }
     }
 }
@@ -46,6 +52,10 @@ final class AppWindow {
     /// Held by the hand (a pinch kept still on it): the title bar and a frame glow blue.
     var grabbed = false {
         didSet { if grabbed != oldValue { layoutBar() } }
+    }
+    /// What the bar says instead of the app's name (a page window shows its site).
+    var customTitle: String? {
+        didSet { if customTitle != oldValue { layoutBar() } }
     }
     /// The bar hidden with the app's own controls (the media viewer's hide), out of the gaze too.
     var barHidden = false
@@ -69,9 +79,9 @@ final class AppWindow {
         b.append(.init(id: "close", rect: CGRect(x: 0.02, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Close"), icon: "xmark", style: .round, light: 1))
         b.append(.init(id: "minimize", rect: CGRect(x: 0.105, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Minimize"), icon: "minus", style: .round, light: 2))
         b.append(.init(id: "larger", rect: CGRect(x: 0.19, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Size"), icon: "arrow.up.left.and.arrow.down.right", style: .round, light: 3))
-        b.append(.init(id: "title", rect: CGRect(x: 0.29, y: 0.03, width: 0.58, height: 0.72), label: kind.title, wide: true, icon: "line.3.horizontal", style: .pill, accent: moving))
+        b.append(.init(id: "title", rect: CGRect(x: 0.29, y: 0.03, width: 0.58, height: 0.72), label: customTitle ?? kind.title, wide: true, icon: "line.3.horizontal", style: .pill, accent: moving))
         b.append(.init(id: "move", rect: CGRect(x: 0.89, y: 0.03, width: 0.095, height: 0.72), label: String(localized: "Move"), icon: moving ? "mappin.and.ellipse" : "arrow.up.and.down.and.arrow.left.and.right", style: .round, accent: moving))
-        titleBar.set(buttons: b, version: "bar|\(kind.rawValue)|\(moving)|\(grabbed)|\(sizeIndex)")
+        titleBar.set(buttons: b, version: "bar|\(kind.rawValue)|\(moving)|\(grabbed)|\(sizeIndex)|\(customTitle ?? "")")
     }
 
     /// The bar sits above the pane, the same width.
