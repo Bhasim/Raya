@@ -191,6 +191,26 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         newTab(private: false, url: url, userAgent: desktop ? Self.desktopUserAgent : nil)
     }
 
+    /// A site icon (or Raya) when the browser is already showing a page: the site comes up in a
+    /// window of its own beside it (phone round 12, "WhatsApp in its own window, Instagram in its
+    /// own"). The window it is in when already open; the browser's own window when it shows only
+    /// the start page or no page window is free. Returns the window it is in.
+    func openSiteInWindow(_ url: URL, desktop: Bool) -> WindowKind {
+        let host = url.host ?? ""
+        let base = host.split(separator: ".").suffix(2).joined(separator: ".")
+        func shows(_ tab: WebTab) -> Bool { !base.isEmpty && (tab.webView.url?.host ?? "").hasSuffix(base) }
+        if let (kind, _) = detached.first(where: { shows($0.value) }) { return kind }
+        if let tab = current, shows(tab) { return .browser }
+        let onStartPage = current.map { $0.webView.url == nil || $0.webView.url?.isFileURL == true } ?? true
+        if onStartPage || detached.count >= WindowKind.pageWindows.count {
+            openSite(url, desktop: desktop)
+            return .browser
+        }
+        guard newTab(private: false, url: url, userAgent: desktop ? Self.desktopUserAgent : nil) != nil,
+              let kind = detachCurrent() else { return .browser }
+        return kind
+    }
+
     func switchTab(_ index: Int) {
         guard tabs.indices.contains(index) else { return }
         for (i, tab) in tabs.enumerated() where i != index { tab.webView.removeFromSuperview() }

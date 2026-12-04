@@ -782,7 +782,11 @@ final class Renderer {
     func openSite(_ site: RayaSite) {
         windows?.close(.home)
         launch(WindowKind.browser)
-        if let browser, browser.current != nil { browser.openSite(site.url, desktop: site.wantsDesktop); return }
+        if let browser, browser.current != nil {
+            let kind = browser.openSiteInWindow(site.url, desktop: site.wantsDesktop)
+            if kind != .browser { launch(kind) }
+            return
+        }
         Task { @MainActor [weak self] in
             for _ in 0..<10 {
                 try? await Task.sleep(for: .milliseconds(300))
