@@ -19,7 +19,18 @@ area=0.5*np.sum(P[:,0]*np.roll(P[:,1],-1)-np.roll(P[:,0],-1)*P[:,1])
 if area>0: P=P[::-1]   # image y is down: positive area here = clockwise on screen
 rows=[]
 for i,p in enumerate(P):
-    ds=sorted((segdist(p,J[a],J[b]),k) for k,(a,b) in enumerate(bones))[:2]
+    # Which bones a point may follow (phone round 9): not the line across the knuckles (the
+    # gaps between the fingers turned into boxes when the fingers spread); below the wrist only
+    # the forearm; and no bone the point lies behind the start of (the thumb's bone, run
+    # backwards, swung the thumb side of the palm far out).
+    def cost(k):
+        a,b=bones[k]; ab=J[b]-J[a]; al=np.dot(p-J[a],ab)/np.dot(ab,ab)
+        if k in (20,21,22): return 1e9
+        below = p[1] > J[0][1] + 10
+        if below != (k == 23): return 1e9
+        if k != 23 and al < -0.05: return 1e6 + segdist(p,J[a],J[b])
+        return segdist(p,J[a],J[b])
+    ds=sorted((cost(k),k) for k in range(len(bones)))[:2]
     w=np.array([1.0,0.0])  # one bone per point: blending two bones buckled the line (phone round 8)
     ent=[]
     for (dist,k),wk in zip(ds,w):

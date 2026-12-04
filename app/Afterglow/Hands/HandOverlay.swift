@@ -232,7 +232,8 @@ struct HandOverlay {
         let wrist = j[0]
         let fade: (SIMD3<Float>) -> Float = { p in
             let below = simd_dot(wrist - p, u) / frame.unit
-            return min(max(1 - (below - 8) / 52, 0), 1)
+            // A short fade: the forearm is not tracked, so a long one pointed the wrong way (phone round 9).
+            return min(max(1 - (below - 4) / 30, 0), 1)
         }
         let shape = Self.posedOutline(j, frame: frame, handSize: handSize)
         let n = shape.points.count
