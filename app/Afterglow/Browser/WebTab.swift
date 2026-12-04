@@ -171,37 +171,27 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
             nativeFetching = true
             nativeStatusLogged = false
             // The video's server answers only a request that comes from the page (TikTok's said
-            // "You do not have permission" to the player): fetch it with the page's address as
-            // referrer, its cookies and its user agent, then play the file (phone round 9).
+            // "You do not have permission" to the player): AVPlayer streams it through
+            // WebVideoLoader, which fetches each piece with the page's address as referrer, its
+            // cookies and its user agent (phone rounds 9 and 10).
             let page = webView.url?.absoluteString ?? ""
             let agent = webView.customUserAgent
             webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
                 MainActor.assumeIsolated {
                     guard let self, self.nativeSource == src else { return }
-                    var request = URLRequest(url: url)
-                    if !page.isEmpty { request.setValue(page, forHTTPHeaderField: "Referer") }
-                    if let agent { request.setValue(agent, forHTTPHeaderField: "User-Agent") }
+                    var headers: [String: String] = [:]
+                    if !page.isEmpty { headers["Referer"] = page }
+                    if let agent { headers["User-Agent"] = agent }
                     let host = url.host ?? ""
                     let mine = cookies.filter { host.hasSuffix($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }
-                    for (k, v) in HTTPCookie.requestHeaderFields(with: mine) { request.setValue(v, forHTTPHeaderField: k) }
-                    log("[WebXR] Fetching the video to play it here: \(host)")
-                    Task { @MainActor [weak self] in
-                        do {
-                            let (file, response) = try await URLSession.shared.download(for: request)
-                            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                            guard let self, self.nativeSource == src else { try? FileManager.default.removeItem(at: file); return }
-                            guard status == 200 || status == 206 else {
-                                log("[WebXR] The video's server answered \(status)")
-                                try? FileManager.default.removeItem(at: file)
-                                return
-                            }
-                            let local = FileManager.default.temporaryDirectory.appendingPathComponent("web-video-\(UUID().uuidString).mp4")
-                            try FileManager.default.moveItem(at: file, to: local)
-                            self.startNative(file: local)
-                        } catch {
-                            log("[WebXR] Fetching the video failed: \(error.localizedDescription)")
-                        }
-                    }
+                    for (k, v) in HTTPCookie.requestHeaderFields(with: mine) { headers[k] = v }
+                    let loader = WebVideoLoader(realURL: url, headers: headers)
+                    guard let assetURL = loader.assetURL else { return }
+                    let asset = AVURLAsset(url: assetURL)
+                    asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+                    self.nativeLoader = loader
+                    self.startNative(item: AVPlayerItem(asset: asset))
+                    log("[WebXR] Streaming the video to play it here: \(host)")
                 }
             }
             return
@@ -214,9 +204,16 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
         // In step with the page: same pause, same rate, within a third of a second.
         let wanted = paused ? 0 : Float(rate > 0 ? rate : 1)
         if player.rate != wanted { player.rate = wanted }
+        // Re-sync only when well apart and not already seeking: seeking on every frame kept the
+        // player from ever playing on (one frame in three seconds, phone round 10).
         let now = player.currentTime().seconds
-        if !now.isFinite || abs(now - time) > 0.35 {
-            player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        if !nativeSeeking, CACurrentMediaTime() - nativeSeekAt > 1, !now.isFinite || abs(now - time) > 0.6 {
+            nativeSeeking = true
+            nativeSeekAt = CACurrentMediaTime()
+            let target = CMTime(seconds: time + (paused ? 0 : 0.15), preferredTimescale: 600)
+            player.seek(to: target, toleranceBefore: CMTime(value: 1, timescale: 10), toleranceAfter: CMTime(value: 1, timescale: 10)) { [weak self] _ in
+                Task { @MainActor in self?.nativeSeeking = false }
+            }
         }
         let itemTime = output.itemTime(forHostTime: CACurrentMediaTime())
         guard output.hasNewPixelBuffer(forItemTime: itemTime),
@@ -227,25 +224,25 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
         framesSinceLog += 1
     }
 
-    private var nativeFile: URL?
     private var nativeFetching = false
+    private var nativeLoader: WebVideoLoader?
+    private var nativeSeeking = false
+    private var nativeSeekAt: Double = 0
 
-    private func startNative(file: URL) {
-        let item = AVPlayerItem(url: file)
+    private func startNative(item: AVPlayerItem) {
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         item.add(output)
         let player = AVPlayer(playerItem: item)
         player.isMuted = true
         nativePlayer = player
         nativeOutput = output
-        nativeFile = file
-        log("[WebXR] Playing the video here")
+        nativeFetching = false
     }
 
     private func stopNative() {
-        if let nativeFile { try? FileManager.default.removeItem(at: nativeFile) }
-        nativeFile = nil
         nativeFetching = false
+        nativeLoader = nil
+        nativeSeeking = false
         guard nativePlayer != nil || !nativeSource.isEmpty else { return }
         nativePlayer?.pause()
         nativePlayer = nil
