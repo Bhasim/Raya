@@ -102,14 +102,14 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
         videoCheckedAt = now
         // Playing = not paused and not ended. readyState is left out: it fell under 3 a second
         // into every video while the sound went on, which stopped the frame copy (phone round 7).
-        webView.evaluateJavaScript("(() => { const vs = [...document.querySelectorAll('video')]; const p = vs.filter(v => !v.paused && !v.ended); window.__agVideoState = vs.map(v => `rs${v.readyState} t${v.currentTime.toFixed(1)} ${v.videoWidth}x${v.videoHeight}${v.paused ? ' paused' : ''}`).join(', '); return p.length > 0 })()") { [weak self] result, _ in
+        webView.evaluateJavaScript("(() => { const vs = [...document.querySelectorAll('video')]; const p = vs.filter(v => !v.ended && v.videoWidth > 0 && (!v.paused || v.currentTime > 0) && v.getBoundingClientRect().width > 0); window.__agVideoState = vs.map(v => `rs${v.readyState} t${v.currentTime.toFixed(1)} ${v.videoWidth}x${v.videoHeight}${v.paused ? ' paused' : ''}`).join(', '); return p.length > 0 })()") { [weak self] result, _ in
             MainActor.assumeIsolated {
                 let playing = result as? Bool ?? false
                 if playing, let self { self.logVideoState() }
                 guard let self, playing != self.videoPlaying else { return }
                 self.videoPlaying = playing
                 if !playing { self.videoFrame = nil; self.stopNative() }
-                log("[WebXR] Video \(playing ? "playing: copying its frames over the page" : "stopped")")
+                log("[WebXR] Video \(playing ? "on screen: copying its frames over the page" : "gone")")
             }
         }
     }
@@ -131,7 +131,7 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// its picture fills (object-fit contain) in CSS pixels of the viewport.
     private static let grabVideoScript = """
     (() => {
-      const vs = [...document.querySelectorAll('video')].filter(v => !v.paused && !v.ended && v.readyState >= 2 && v.videoWidth > 0);
+      const vs = [...document.querySelectorAll('video')].filter(v => !v.ended && v.readyState >= 2 && v.videoWidth > 0 && v.getBoundingClientRect().width > 0);
       if (!vs.length) return null;
       let v = vs[0], best = 0;
       for (const c of vs) { const r = c.getBoundingClientRect(); if (r.width * r.height > best) { best = r.width * r.height; v = c; } }
@@ -165,26 +165,43 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
             if src != nativeSource { nativeSource = src; log("[WebXR] Video source not playable here: \(src.prefix(40))") }
             return
         }
-        if src != nativeSource || nativePlayer == nil {
+        if src != nativeSource || (nativePlayer == nil && !nativeFetching) {
             stopNative()
             nativeSource = src
+            nativeFetching = true
             nativeStatusLogged = false
-            // The page's cookies and user agent go with the request (public AVURLAsset options).
+            // The video's server answers only a request that comes from the page (TikTok's said
+            // "You do not have permission" to the player): fetch it with the page's address as
+            // referrer, its cookies and its user agent, then play the file (phone round 9).
+            let page = webView.url?.absoluteString ?? ""
+            let agent = webView.customUserAgent
             webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
                 MainActor.assumeIsolated {
                     guard let self, self.nativeSource == src else { return }
+                    var request = URLRequest(url: url)
+                    if !page.isEmpty { request.setValue(page, forHTTPHeaderField: "Referer") }
+                    if let agent { request.setValue(agent, forHTTPHeaderField: "User-Agent") }
                     let host = url.host ?? ""
                     let mine = cookies.filter { host.hasSuffix($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }
-                    var options: [String: Any] = [AVURLAssetHTTPCookiesKey: mine]
-                    if let agent = self.webView.customUserAgent { options[AVURLAssetHTTPUserAgentKey] = agent }
-                    let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
-                    let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
-                    item.add(output)
-                    let player = AVPlayer(playerItem: item)
-                    player.isMuted = true
-                    self.nativePlayer = player
-                    self.nativeOutput = output
-                    log("[WebXR] Playing the video here: \(host)")
+                    for (k, v) in HTTPCookie.requestHeaderFields(with: mine) { request.setValue(v, forHTTPHeaderField: k) }
+                    log("[WebXR] Fetching the video to play it here: \(host)")
+                    Task { @MainActor [weak self] in
+                        do {
+                            let (file, response) = try await URLSession.shared.download(for: request)
+                            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                            guard let self, self.nativeSource == src else { try? FileManager.default.removeItem(at: file); return }
+                            guard status == 200 || status == 206 else {
+                                log("[WebXR] The video's server answered \(status)")
+                                try? FileManager.default.removeItem(at: file)
+                                return
+                            }
+                            let local = FileManager.default.temporaryDirectory.appendingPathComponent("web-video-\(UUID().uuidString).mp4")
+                            try FileManager.default.moveItem(at: file, to: local)
+                            self.startNative(file: local)
+                        } catch {
+                            log("[WebXR] Fetching the video failed: \(error.localizedDescription)")
+                        }
+                    }
                 }
             }
             return
@@ -210,7 +227,25 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
         framesSinceLog += 1
     }
 
+    private var nativeFile: URL?
+    private var nativeFetching = false
+
+    private func startNative(file: URL) {
+        let item = AVPlayerItem(url: file)
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        item.add(output)
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        nativePlayer = player
+        nativeOutput = output
+        nativeFile = file
+        log("[WebXR] Playing the video here")
+    }
+
     private func stopNative() {
+        if let nativeFile { try? FileManager.default.removeItem(at: nativeFile) }
+        nativeFile = nil
+        nativeFetching = false
         guard nativePlayer != nil || !nativeSource.isEmpty else { return }
         nativePlayer?.pause()
         nativePlayer = nil
@@ -317,6 +352,7 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     // MARK: Navigation
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        videoFrame = nil
         url = webView.url
         onChange?(self)
     }
