@@ -107,6 +107,30 @@
     sweep(document);
   })();
 
+  // TikTok puts up its "open the app" popup (smart-kap-popup) after the first swipe and leaves it
+  // over the video; the app cannot be opened in the headset, so on TikTok it is hidden, and its
+  // words logged once so we know what it said (phone round 11).
+  if (/(^|\.)tiktok\.com$/.test(location.hostname)) {
+    (function () {
+      var told = false;
+      function addStyle() {
+        var st = document.createElement('style');
+        st.textContent = '[class*="smart-kap"]{display:none!important}';
+        (document.head || document.documentElement).appendChild(st);
+      }
+      try { addStyle(); } catch (e) { /* no document yet */ }
+      try {
+        new MutationObserver(function () {
+          if (told) return;
+          var pop = document.querySelector('[class*="smart-kap"]');
+          if (!pop) return;
+          told = true;
+          post({ event: 'console', level: 'log', text: '[Afterglow] TikTok popup hidden: ' + (pop.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200) });
+        }).observe(document.documentElement, { childList: true, subtree: true });
+      } catch (e) { /* no observer */ }
+    })();
+  }
+
   // Logins: a form with a password field that is submitted hands its username and password to
   // the app, which offers to keep them in the phone's Keychain; a page that shows a password
   // field is announced, so the app can offer a saved login; __afterglowFill puts one in.
