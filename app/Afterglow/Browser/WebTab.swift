@@ -98,9 +98,12 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
         let now = CACurrentMediaTime()
         guard now - videoCheckedAt >= 1 else { return }
         videoCheckedAt = now
-        webView.evaluateJavaScript("[...document.querySelectorAll('video')].some(v => !v.paused && !v.ended && v.readyState > 2)") { [weak self] result, _ in
+        // Playing = not paused and not ended. readyState is left out: it fell under 3 a second
+        // into every video while the sound went on, which stopped the frame copy (phone round 7).
+        webView.evaluateJavaScript("(() => { const vs = [...document.querySelectorAll('video')]; const p = vs.filter(v => !v.paused && !v.ended); window.__agVideoState = vs.map(v => `rs${v.readyState} t${v.currentTime.toFixed(1)} ${v.videoWidth}x${v.videoHeight}${v.paused ? ' paused' : ''}`).join(', '); return p.length > 0 })()") { [weak self] result, _ in
             MainActor.assumeIsolated {
                 let playing = result as? Bool ?? false
+                if playing, let self { self.logVideoState() }
                 guard let self, playing != self.videoPlaying else { return }
                 self.videoPlaying = playing
                 if !playing { self.videoFrame = nil }
@@ -109,11 +112,24 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    private var videoStateLoggedAt: Double = 0
+    private var framesSinceLog = 0
+    private func logVideoState() {
+        let now = CACurrentMediaTime()
+        guard now - videoStateLoggedAt >= 3 else { return }
+        videoStateLoggedAt = now
+        let frames = framesSinceLog
+        framesSinceLog = 0
+        webView.evaluateJavaScript("window.__agVideoState || ''") { result, _ in
+            MainActor.assumeIsolated { log("[WebXR] Video state: \(result as? String ?? "?"); \(frames) frames copied in 3 s") }
+        }
+    }
+
     /// The largest playing video on screen, drawn at up to 720 px wide: its JPEG and the rect
     /// its picture fills (object-fit contain) in CSS pixels of the viewport.
     private static let grabVideoScript = """
     (() => {
-      const vs = [...document.querySelectorAll('video')].filter(v => !v.paused && !v.ended && v.readyState > 1 && v.videoWidth > 0);
+      const vs = [...document.querySelectorAll('video')].filter(v => !v.paused && !v.ended && v.readyState >= 2 && v.videoWidth > 0);
       if (!vs.length) return null;
       let v = vs[0], best = 0;
       for (const c of vs) { const r = c.getBoundingClientRect(); if (r.width * r.height > best) { best = r.width * r.height; v = c; } }
@@ -139,7 +155,8 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.grabbingVideo = false
-                guard let r = result as? [String: Any] else { self.videoFrame = nil; return }
+                // No frame ready this time (the page between frames): keep the last one on screen.
+                guard let r = result as? [String: Any] else { return }
                 if let e = r["e"] as? String {
                     if !self.videoErrorLogged { self.videoErrorLogged = true; log("[WebXR] Video frame not readable: \(e)") }
                     self.videoFrame = nil
@@ -150,6 +167,7 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
                       let image = UIImage(data: data)?.cgImage else { return }
                 let n = { (k: String) in (r[k] as? NSNumber)?.doubleValue ?? 0 }
                 self.videoFrame = image
+                self.framesSinceLog += 1
                 self.videoRect = CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h"))
                 self.videoViewportWidth = max(n("vw"), 1)
             }
