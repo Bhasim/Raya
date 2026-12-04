@@ -96,7 +96,8 @@ final class Renderer {
     private var toolbar: Toolbar?
     private(set) var openApp: AppKind?
     /// Input for the frame: a pinch that began, a tap, a double tap on the viewer.
-    private var pinchWas = [false, false]
+    /// How many hands pinched last frame.
+    private var pinchedHandsWas = 0
     private let tapRequests = LockedValue<Int>(0)
     private var watchSelectsSeen = 0
     private var doubleTapTarget: SIMD2<Float>?
@@ -1319,10 +1320,12 @@ final class Renderer {
             tracked.append(TrackedHandState(joints: joints, pinched: fake.pinched, pinchPoint: tips, handedness: 1, confidence: 1, distance: 0.4))
         }
         // Selects this frame: a pinch beginning, a screen tap, or a double tap on the viewer.
-        var pinchNow = [false, false]
-        for hand in tracked { pinchNow[hand.isRight ? 1 : 0] = pinchNow[hand.isRight ? 1 : 0] || hand.pinched }
-        var select = (0..<2).contains { pinchNow[$0] && !pinchWas[$0] }
-        pinchWas = pinchNow
+        // A select is one more hand pinching than last frame. It was a hand of each side
+        // starting to pinch, and the tracker's left/right guess flipping mid-pinch made one pinch
+        // two selects: play then pause at once (phone round 10, log "Pinch left ... Release right").
+        let pinchedHands = tracked.filter(\.pinched).count
+        var select = pinchedHands > pinchedHandsWas
+        pinchedHandsWas = pinchedHands
         // A controller: A selects, B closes a menu or app, the left stick scrolls or looks, the
         // right stick looks in desk mode.
         let pad = controllers.take()
