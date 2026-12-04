@@ -353,6 +353,22 @@
     var p = pick(u, v);
     if (!p) { say('nothing', false, 'no element there'); return; }
     var t = p.el;
+    // A press anywhere on a video plays or pauses it, as in a video app: YouTube wanted its
+    // small play button hit exactly (phone round 9). Real controls on top of it (a button, a
+    // link, the seek bar) keep their own press.
+    var gx = p.x + p.offx, gy = p.y + p.offy;
+    var control = t.closest ? t.closest('button,a[href],input,select,textarea,[role="slider"],[role="link"]') : null;
+    if (!control) {
+      var vids = document.querySelectorAll('video');
+      for (var vi = 0; vi < vids.length; vi++) {
+        var vr = vids[vi].getBoundingClientRect();
+        if (vr.width < 80 || vr.height < 60 || gx < vr.left || gx > vr.right || gy < vr.top || gy > vr.bottom) continue;
+        var vid = vids[vi];
+        if (vid.paused) { var pr = vid.play(); if (pr && pr.catch) pr.catch(function () {}); } else vid.pause();
+        say('video', true, vid.paused ? 'paused' : 'playing');
+        return;
+      }
+    }
     var link = t.closest ? t.closest('a[href]') : null;
     var name = (t.tagName || '?').toLowerCase() + (p.actionable ? '' : ' (not actionable)');
     // Whose address bar this click is about. A link inside a frame moves that frame, so watching
