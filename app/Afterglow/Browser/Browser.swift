@@ -74,6 +74,8 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
     private weak var promptTab: WebTab?
     /// A page asked to close its window (window.close()) in a page window.
     var onCloseWindow: ((WindowKind) -> Void)?
+    /// A page window remembered from last time is open again: its window should be hung.
+    var onReopenWindow: ((WindowKind) -> Void)?
     private var snapshotTick = 0
     private var detachedHover: [WindowKind: Double] = [:]
     private var detachedHoverOff: Set<WindowKind> = []
@@ -104,7 +106,7 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         veil.backgroundColor = .black
         // WhatsApp Web kept running while the wearer links it from the WhatsApp app (round 13).
         lifecycle.append(NotificationCenter.default.addObserver(forName: .afterglowLeaving, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { guard let self else { return }; self.keepAlive.start(pages: self.whatsAppPages) }
+            MainActor.assumeIsolated { guard let self else { return }; self.persist(); self.keepAlive.start(pages: self.whatsAppPages) }
         })
         lifecycle.append(NotificationCenter.default.addObserver(forName: .afterglowForeground, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { guard let self else { return }; self.keepAlive.stop(pages: self.whatsAppPages) }
@@ -136,7 +138,17 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
             } else if saved.isEmpty {
                 _ = newTab(private: false, url: nil)
             } else {
-                for record in saved.prefix(Self.maxTabs) { _ = newTab(private: false, url: URL(string: record.url)) }
+                let mainRecords = saved.filter { $0.window == nil }
+                let windowRecords = saved.filter { $0.window != nil }
+                for record in mainRecords.prefix(Self.maxTabs) { _ = newTab(private: false, url: URL(string: record.url)) }
+                // The page windows come back as windows.
+                for record in windowRecords {
+                    guard let kind = record.window.flatMap(WindowKind.init(rawValue:)), detached[kind] == nil,
+                          newTab(private: false, url: URL(string: record.url), userAgent: record.url.contains("web.whatsapp.com") ? Self.desktopUserAgent : nil) != nil,
+                          let moved = detachCurrent() else { continue }
+                    onReopenWindow?(moved)
+                }
+                if tabs.isEmpty { newTab(private: false, url: nil) }
                 switchTab(min(state.currentTab, tabs.count - 1))
             }
         }
@@ -160,12 +172,18 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         snapshotTimer?.invalidate()
         snapshotTimer = nil
         if isImmersive { endSession() }
+        // The open pages are remembered for next time (they were forgotten, so the browser came
+        // back on its start page every time, phone round 13).
+        saveSoon?.cancel()
+        persist()
+        let remembered = state.tabs
         for tab in tabs { tab.webView.removeFromSuperview() }
         for tab in detached.values { tab.webView.removeFromSuperview() }
         detached.removeAll()
         tabs.removeAll()
         veil.removeFromSuperview()
-        persist()
+        state.tabs = remembered
+        BrowserStore.save(state)
         log("[WebXR] Browser closed")
     }
 
@@ -869,7 +887,10 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
 
     private func persist() {
         let pageWindows = WindowKind.pageWindows.compactMap { detached[$0] }
-        state.tabs = (tabs + pageWindows).filter { !$0.isPrivate }.map { BrowserRecord(url: $0.url?.absoluteString ?? WebBridge.startPageAddress, title: $0.title) }
+        state.tabs = (tabs + pageWindows).filter { !$0.isPrivate }.map { tab in
+            BrowserRecord(url: tab.url?.absoluteString ?? WebBridge.startPageAddress, title: tab.title,
+                          window: kind(of: tab) == .browser ? nil : kind(of: tab).rawValue)
+        }
             .map { $0.url.hasPrefix("file://") ? BrowserRecord(url: WebBridge.startPageAddress, title: "Start") : $0 }
         state.currentTab = currentIndex
         BrowserStore.save(state)

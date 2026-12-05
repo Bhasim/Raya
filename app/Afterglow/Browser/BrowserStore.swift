@@ -7,6 +7,9 @@ struct BrowserRecord: Codable, Equatable, Identifiable, Sendable {
     var url: String
     var title: String
     var date: Date = Date()
+    /// The page window it was in (WindowKind's raw value), nil for the browser's own; a saved tab
+    /// comes back where it was (phone round 13).
+    var window: String? = nil
 }
 
 struct BrowserState: Codable, Sendable {

@@ -335,6 +335,7 @@ final class Renderer {
                                       screenPixels: SIMD2(screen.pixelWidth, screen.pixelHeight), renderScale: settings.renderScalePercent)
         let browser = Browser(device: device, config: config, textScalePercent: settings.textScalePercent)
         browser.onCloseWindow = { [weak self] kind in self?.windows?.close(kind) }
+        browser.onReopenWindow = { [weak self] kind in self?.launch(kind) }
         self.browser = browser
         chrome = ChromePanel(device: device)
         browser.open(in: uiWindow, head: lastHead, launchURL: settings.launchURL.flatMap { URL(string: WebBridge.normalizeAddress($0)) })
