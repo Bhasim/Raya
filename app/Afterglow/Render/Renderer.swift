@@ -471,8 +471,10 @@ final class Renderer {
 
     var isPromptingForPlace: Bool { promptingForPlace }
     func endPlacePrompt() { promptingForPlace = false }
-    func appBackgrounded() { lock?.backgrounded() }
-    func appForegrounded() { lock?.foregrounded() }
+    /// Leaving the app: Raya lets go of the microphone (nothing keeps the app running in the
+    /// background any more), and listens again when the wearer comes back.
+    func appBackgrounded() { lock?.backgrounded(); raya?.setSuspended("background", true) }
+    func appForegrounded() { lock?.foregrounded(); raya?.setSuspended("background", false) }
 
     /// Carries out one of Raya's commands with the app's own window and browser calls. False when
     /// it names a window that isn't open.

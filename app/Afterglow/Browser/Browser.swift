@@ -104,19 +104,13 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         veil.alpha = 0.01
         veil.isUserInteractionEnabled = false
         veil.backgroundColor = .black
-        // WhatsApp Web kept running while the wearer links it from the WhatsApp app (round 13).
+        // The open pages are saved when the wearer leaves the app.
         lifecycle.append(NotificationCenter.default.addObserver(forName: .afterglowLeaving, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.persist() }
         })
     }
 
-    private let keepAlive = BackgroundKeepAlive()
     private var lifecycle: [NSObjectProtocol] = []
-
-    /// The open pages on WhatsApp Web.
-    private var whatsAppPages: [WKWebView] {
-        (tabs + Array(detached.values)).map(\.webView).filter { $0.url?.host?.lowercased() == "web.whatsapp.com" }
-    }
 
     // MARK: Opening and closing
 
@@ -163,20 +157,11 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
     /// The current tab every tick; a page window every tick while looked at, else every third.
     private func snapshotAll() {
         snapshotTick += 1
-        // Sound may only start while the app is in front (starting it on the way out failed,
-        // OSStatus 561017449): the keep-alive runs while a WhatsApp Web page is open, so it is
-        // already playing when the wearer goes to WhatsApp to link it (phone round 13).
-        if snapshotTick % 24 == 0 {
-            let pages = whatsAppPages
-            if pages.isEmpty { keepAlive.stop(pages: []) }
-            else if UIApplication.shared.applicationState == .active { keepAlive.start(pages: pages) }
-        }
         current?.snapshot()
         for (kind, tab) in detached where kind == lookedAt || snapshotTick % 3 == 0 { tab.snapshot() }
     }
 
     func close() {
-        keepAlive.stop(pages: whatsAppPages)
         snapshotTimer?.invalidate()
         snapshotTimer = nil
         if isImmersive { endSession() }
