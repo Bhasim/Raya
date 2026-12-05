@@ -23,6 +23,23 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     private let device: MTLDevice
     /// Called when the page's URL or title changes.
     var onChange: ((WebTab) -> Void)?
+    /// The site a tab opened from a site icon belongs to (an app's page: WhatsApp, YouTube...):
+    /// it never leaves that site; a link to another site opens in a new tab (phone round 13,
+    /// a stray search took WhatsApp's tab and it never came back).
+    var pinnedSite: URL?
+    /// A link in a pinned tab to another site, to be opened elsewhere.
+    var onOpenElsewhere: ((URL) -> Void)?
+
+    /// The registrable part of a host, roughly: the last two labels (m.youtube.com: youtube.com).
+    static func baseDomain(_ host: String) -> String {
+        host.lowercased().split(separator: ".").suffix(2).joined(separator: ".")
+    }
+
+    /// Whether `url` is on this tab's pinned site (always, for a tab with none).
+    func isOnPinnedSite(_ url: URL) -> Bool {
+        guard let site = pinnedSite?.host, let host = url.host else { return true }
+        return Self.baseDomain(host) == Self.baseDomain(site)
+    }
 
     static func configuration(private isPrivate: Bool, userScripts: [WKUserScript], handler: WKScriptMessageHandler?, handlerNames: [String]) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
@@ -389,6 +406,14 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     // fb:, intent:, itms-apps:) are dropped instead of leaving the app (the fifth phone round).
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         let scheme = navigationAction.request.url?.scheme?.lowercased() ?? ""
+        // A pinned tab keeps its site: a link the wearer follows to another site opens in a new
+        // tab. Redirects (a login through Google or Facebook) still go through.
+        if pinnedSite != nil, navigationAction.navigationType == .linkActivated, navigationAction.targetFrame?.isMainFrame == true,
+           let target = navigationAction.request.url, scheme == "https" || scheme == "http", !isOnPinnedSite(target) {
+            log("[WebXR] A link from \(pinnedSite?.host ?? "?") to \(target.host ?? "?") opens in a new tab")
+            onOpenElsewhere?(target)
+            return .cancel
+        }
         if navigationAction.targetFrame?.isMainFrame == true, scheme == "https" || scheme == "http",
            let host = navigationAction.request.url?.host?.lowercased() {
             let wantsComputer = Self.computerHosts.contains(host)

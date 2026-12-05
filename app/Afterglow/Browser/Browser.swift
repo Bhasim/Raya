@@ -137,12 +137,15 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
             } else {
                 let mainRecords = saved.filter { $0.window == nil }
                 let windowRecords = saved.filter { $0.window != nil }
-                for record in mainRecords.prefix(Self.maxTabs) { _ = newTab(private: false, url: URL(string: record.url)) }
+                for record in mainRecords.prefix(Self.maxTabs) {
+                    newTab(private: false, url: URL(string: record.url))?.pinnedSite = record.site.flatMap { URL(string: $0) }
+                }
                 // The page windows come back as windows.
                 for record in windowRecords {
                     guard let kind = record.window.flatMap(WindowKind.init(rawValue:)), detached[kind] == nil,
-                          newTab(private: false, url: URL(string: record.url), userAgent: record.url.contains("web.whatsapp.com") ? Self.desktopUserAgent : nil) != nil,
-                          let moved = detachCurrent() else { continue }
+                          let restored = newTab(private: false, url: URL(string: record.url), userAgent: record.url.contains("web.whatsapp.com") ? Self.desktopUserAgent : nil) else { continue }
+                    restored.pinnedSite = record.site.flatMap { URL(string: $0) }
+                    guard let moved = detachCurrent() else { continue }
                     onReopenWindow?(moved)
                 }
                 if tabs.isEmpty { newTab(private: false, url: nil) }
@@ -207,6 +210,7 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
                                                  handlerNames: [WebBridge.handlerName])
         let tab = WebTab(device: device, isPrivate: isPrivate, configuration: configuration, pageSize: pageSize)
         tab.setTextScale(percent: textScalePercent)
+        tab.onOpenElsewhere = { [weak self] url in _ = self?.newTab(private: isPrivate, url: url) }
         if let userAgent { tab.webView.customUserAgent = userAgent }
         tab.onChange = { [weak self] tab in self?.tabChanged(tab) }
         tabs.append(tab)
@@ -221,13 +225,27 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
 
     /// A site from Home's site tiles: its tab when one is open, else a new tab (fork).
     func openSite(_ url: URL, desktop: Bool) {
-        let host = url.host ?? ""
-        let base = host.split(separator: ".").suffix(2).joined(separator: ".")
-        if let i = tabs.firstIndex(where: { ($0.webView.url?.host ?? "").hasSuffix(base) }) {
+        let base = WebTab.baseDomain(url.host ?? "")
+        if let i = tabs.firstIndex(where: { Self.belongs($0, to: base) }) {
             switchTab(i)
+            Self.bringHome(tabs[i], to: url)
             return
         }
-        newTab(private: false, url: url, userAgent: desktop ? Self.desktopUserAgent : nil)
+        newTab(private: false, url: url, userAgent: desktop ? Self.desktopUserAgent : nil)?.pinnedSite = url
+    }
+
+    /// A tab pinned to the site, or showing it.
+    private static func belongs(_ tab: WebTab, to base: String) -> Bool {
+        if let site = tab.pinnedSite?.host { return WebTab.baseDomain(site) == base }
+        return WebTab.baseDomain(tab.webView.url?.host ?? "") == base
+    }
+
+    /// A site icon on a tab of the site: pinned to it, and back on the site if it had left it.
+    private static func bringHome(_ tab: WebTab, to url: URL) {
+        if tab.pinnedSite == nil { tab.pinnedSite = url }
+        if let shown = tab.webView.url, shown.scheme?.hasPrefix("http") == true, tab.isOnPinnedSite(shown) { return }
+        log("[WebXR] \(url.host ?? "?")'s tab was elsewhere; back on its site")
+        tab.load(url)
     }
 
     /// A site icon (or Raya) when the browser is already showing a page: the site comes up in a
@@ -235,18 +253,18 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
     /// own"). The window it is in when already open; the browser's own window when it shows only
     /// the start page or no page window is free. Returns the window it is in.
     func openSiteInWindow(_ url: URL, desktop: Bool) -> WindowKind {
-        let host = url.host ?? ""
-        let base = host.split(separator: ".").suffix(2).joined(separator: ".")
-        func shows(_ tab: WebTab) -> Bool { !base.isEmpty && (tab.webView.url?.host ?? "").hasSuffix(base) }
-        if let found = detached.first(where: { shows($0.value) }) { return found.key }
-        if let tab = current, shows(tab) { return .browser }
+        let base = WebTab.baseDomain(url.host ?? "")
+        func shows(_ tab: WebTab) -> Bool { !base.isEmpty && Self.belongs(tab, to: base) }
+        if let found = detached.first(where: { shows($0.value) }) { Self.bringHome(found.value, to: url); return found.key }
+        if let tab = current, shows(tab) { Self.bringHome(tab, to: url); return .browser }
         let onStartPage = current.map { $0.webView.url == nil || $0.webView.url?.isFileURL == true } ?? true
         if onStartPage || detached.count >= WindowKind.pageWindows.count {
             openSite(url, desktop: desktop)
             return .browser
         }
-        guard newTab(private: false, url: url, userAgent: desktop ? Self.desktopUserAgent : nil) != nil,
-              let kind = detachCurrent() else { return .browser }
+        guard let tab = newTab(private: false, url: url, userAgent: desktop ? Self.desktopUserAgent : nil) else { return .browser }
+        tab.pinnedSite = url
+        guard let kind = detachCurrent() else { return .browser }
         return kind
     }
 
@@ -350,7 +368,16 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         let address = WebBridge.normalizeAddress(text)
         guard !address.isEmpty, let tab = current else { return }
         if address == WebBridge.startPageAddress { loadStartPage(in: tab); return }
-        if let url = URL(string: address) { tab.load(url) }
+        guard let url = URL(string: address) else { return }
+        // A site's own tab (opened from its icon) keeps its site: an address or search typed
+        // there opens in a new tab (a stray "u" took WhatsApp's tab off to a search, round 13).
+        if tab.pinnedSite != nil, !tab.isOnPinnedSite(url) {
+            log("[WebXR] Typed on \(tab.pinnedSite?.host ?? "?")'s own tab: opened in a new tab")
+            newTab(private: tab.isPrivate, url: url)
+            typed = ""
+            return
+        }
+        tab.load(url)
         typed = ""
     }
 
@@ -894,7 +921,7 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         let pageWindows = WindowKind.pageWindows.compactMap { detached[$0] }
         state.tabs = (tabs + pageWindows).filter { !$0.isPrivate }.map { tab in
             BrowserRecord(url: tab.url?.absoluteString ?? WebBridge.startPageAddress, title: tab.title,
-                          window: kind(of: tab) == .browser ? nil : kind(of: tab).rawValue)
+                          window: kind(of: tab) == .browser ? nil : kind(of: tab).rawValue, site: tab.pinnedSite?.absoluteString)
         }
             .map { $0.url.hasPrefix("file://") ? BrowserRecord(url: WebBridge.startPageAddress, title: "Start") : $0 }
         state.currentTab = currentIndex

@@ -10,6 +10,8 @@ struct BrowserRecord: Codable, Equatable, Identifiable, Sendable {
     /// The page window it was in (WindowKind's raw value), nil for the browser's own; a saved tab
     /// comes back where it was (phone round 13).
     var window: String? = nil
+    /// The site a site icon pinned the tab to (WebTab.pinnedSite), nil for an ordinary tab.
+    var site: String? = nil
 }
 
 struct BrowserState: Codable, Sendable {
