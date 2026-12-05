@@ -216,7 +216,7 @@ final class Toolbar {
         case "plus:renderScale": settings.renderScalePercent = min(200, settings.renderScalePercent + 10)
         case "minus:fps": settings.targetFrameRate = max(30, settings.targetFrameRate - 30)
         case "plus:fps": settings.targetFrameRate = min(120, settings.targetFrameRate + 30)
-        case "minus:textScale": settings.textScaleLive = max(50, settings.textScaleLive - 10)
+        case "minus:textScale": settings.textScaleLive = max(100, settings.textScaleLive - 10)
         case "plus:textScale": settings.textScaleLive = min(300, settings.textScaleLive + 10)
         case "minus:handHz": settings.handHzLive = max(5, settings.handHzLive - 5)
         case "plus:handHz": settings.handHzLive = min(60, settings.handHzLive + 5)

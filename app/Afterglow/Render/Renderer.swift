@@ -2278,7 +2278,7 @@ extension Renderer {
         case "back": browser.back()
         case "forward": browser.forward()
         case "reload": browser.reload()
-        case "text:-": settings.textScaleLive = max(50, settings.textScaleLive - 20)
+        case "text:-": settings.textScaleLive = max(100, settings.textScaleLive - 20)
         case "text:+": settings.textScaleLive = min(300, settings.textScaleLive + 20)
         case "home": browser.home()
         case "star": browser.toggleBookmark()

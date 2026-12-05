@@ -80,7 +80,10 @@ final class WebTab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// The layout size for a text scale: the page's size over the scale.
     func setTextScale(percent: Int) {
-        let zoom = max(CGFloat(percent) / 100, 0.25)
+        // Never below 100%: under it the page is laid out wider than the window and its picture
+        // grows with the square (four times at 50%), and YouTube's page was ended by iOS for its
+        // memory as soon as a video played, leaving it white (phone round 13).
+        let zoom = max(CGFloat(percent) / 100, 1)
         webView.frame = CGRect(origin: .zero, size: CGSize(width: pageSize.width / zoom, height: pageSize.height / zoom))
         webView.pageZoom = 1
     }

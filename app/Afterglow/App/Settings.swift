@@ -105,7 +105,7 @@ final class Settings: ObservableObject {
         dumpAfterSeconds = Self.read("dump", options: options, default: 0)
         // A launch option only: the browser is an app the launcher opens, not a saved state.
         browserOpen = (options["web"].flatMap(Int.init) ?? 0) != 0
-        textScalePercent = min(max(Self.read("textScale", options: options, default: 220), 50), 300)
+        textScalePercent = min(max(Self.read("textScale", options: options, default: 220), 100), 300)
         launchURL = options["url"]
         actions = (options["actions"] ?? "").split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         assertedCold = Self.read("cold", options: options, default: 0) != 0
@@ -115,7 +115,7 @@ final class Settings: ObservableObject {
         showHands = Self.read("showHands", options: options, default: 1) != 0
         showHandsLive = showHands
         handHzLive = min(max(Self.read("handHz", options: options, default: 20), 1), 60)
-        textScaleLive = min(max(Self.read("textScale", options: options, default: 220), 50), 300)
+        textScaleLive = min(max(Self.read("textScale", options: options, default: 220), 100), 300)
         phoneView = Self.read("view", options: options, default: 0) != 0
         ultraTestSeconds = Self.read("ultraTest", options: options, default: 0)
         demo = (options["demo"].flatMap(Int.init) ?? 0) != 0
