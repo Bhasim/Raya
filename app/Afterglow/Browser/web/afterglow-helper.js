@@ -120,12 +120,23 @@
       }
       try { addStyle(); } catch (e) { /* no document yet */ }
       try {
+        // The rule above caught only the popup's button: its frame, heading and words stayed up
+        // (the owner pressed at them, round 13). The whole of it goes: the outermost fixed box
+        // round it, which is the popup with its dimmed backdrop.
         new MutationObserver(function () {
-          if (told) return;
-          var pop = document.querySelector('[class*="smart-kap"]');
-          if (!pop) return;
-          told = true;
-          post({ event: 'console', level: 'log', text: '[Afterglow] TikTok popup hidden: ' + (pop.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200) });
+          var pops = document.querySelectorAll('[class*="smart-kap"]');
+          for (var i = 0; i < pops.length; i++) {
+            var box = pops[i], el = pops[i];
+            for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+              try { if (getComputedStyle(el).position === 'fixed') box = el; } catch (e) { break; }
+            }
+            if (box.style.display === 'none') continue;
+            if (!told) {
+              told = true;
+              post({ event: 'console', level: 'log', text: '[Afterglow] TikTok popup hidden: ' + (box.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200) });
+            }
+            box.style.setProperty('display', 'none', 'important');
+          }
         }).observe(document.documentElement, { childList: true, subtree: true });
       } catch (e) { /* no observer */ }
     })();
