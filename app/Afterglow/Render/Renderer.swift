@@ -370,6 +370,8 @@ final class Renderer {
             toolbar?.noteOpened(.browser)
             settings.browserOpen = true
             if browser == nil { openBrowser() }
+            // Back after its own window was closed while page windows stayed: a fresh tab.
+            if let browser, browser.tabs.isEmpty { browser.newTab(private: false, url: nil) }
             browser?.window = window.pane
             // The window's bar sits above the browser's own chrome.
             window.barGap = (chrome?.panel.pane.heightMeters ?? 0.23) + 0.03
@@ -435,10 +437,12 @@ final class Renderer {
     private func windowClosed(_ kind: WindowKind) {
         switch kind {
         case .browser:
-            // The page windows are the browser's: they close with it.
-            for page in WindowKind.pageWindows where windows?.window(page) != nil { windows?.close(page) }
-            settings.browserOpen = false; closeBrowser()
-        case .web2, .web3: browser?.closeDetached(kind)
+            // Only this window closes: page windows still open keep the browser going.
+            if let browser, !browser.detached.isEmpty { browser.closeMainTabs() } else { settings.browserOpen = false; closeBrowser() }
+        case .web2, .web3:
+            browser?.closeDetached(kind)
+            // The last of the browser's windows closed: the browser closes.
+            if windows?.window(.browser) == nil, browser?.detached.isEmpty == true { settings.browserOpen = false; closeBrowser() }
         case .media, .files: media?.close(); media = nil
         case .games: games = nil; gridColor = SIMD4(0, 0, 0, 0)
         case .places: places = nil
@@ -1370,7 +1374,7 @@ final class Renderer {
         // Home opens on its own a second in, over the surroundings: the launcher is the first thing seen.
         if !homeOpened, t2 - launchTime > 1, uiWindow != nil, lock?.locked != true { homeOpened = true; launch(WindowKind.home) }
         if settings.browserOpen && browser == nil && uiWindow != nil && windows?.window(.browser) == nil { launch(WindowKind.browser) }
-        if !settings.browserOpen && browser != nil { windows?.close(.browser) }
+        if !settings.browserOpen && browser != nil && windows?.window(.browser) != nil { windows?.close(.browser) }
 
         // The hands as of this frame, and the grab demo they drive.
         overlay.clear()

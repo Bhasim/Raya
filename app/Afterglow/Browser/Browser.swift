@@ -260,6 +260,19 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         return kind
     }
 
+    /// The browser's own window closed while page windows stay open: its tabs go, the page
+    /// windows carry on (phone round 13: closing one window closed them all).
+    func closeMainTabs() {
+        for tab in tabs {
+            tab.webView.removeFromSuperview()
+            if focusedTab === tab { focusedTab = nil; fieldFocused = false }
+        }
+        tabs.removeAll()
+        currentIndex = 0
+        log("[WebXR] The browser's own window closed; \(detached.count) page windows stay open")
+        persistSoon()
+    }
+
     /// A page window closed: its page goes with it.
     func closeDetached(_ kind: WindowKind) {
         guard let tab = detached.removeValue(forKey: kind) else { return }
