@@ -103,7 +103,7 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
         veil.isUserInteractionEnabled = false
         veil.backgroundColor = .black
         // WhatsApp Web kept running while the wearer links it from the WhatsApp app (round 13).
-        lifecycle.append(NotificationCenter.default.addObserver(forName: .afterglowBackground, object: nil, queue: .main) { [weak self] _ in
+        lifecycle.append(NotificationCenter.default.addObserver(forName: .afterglowLeaving, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { guard let self else { return }; self.keepAlive.start(pages: self.whatsAppPages) }
         })
         lifecycle.append(NotificationCenter.default.addObserver(forName: .afterglowForeground, object: nil, queue: .main) { [weak self] _ in

@@ -21,6 +21,8 @@ struct AfterglowApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Self.keepAwake(); NotificationCenter.default.post(name: .afterglowForeground, object: nil) }
             if phase == .background { NotificationCenter.default.post(name: .afterglowBackground, object: nil) }
+            // On the way out, while sound may still start (it may not once in the background).
+            if phase == .inactive { NotificationCenter.default.post(name: .afterglowLeaving, object: nil) }
         }
     }
 
@@ -37,6 +39,7 @@ struct AfterglowApp: App {
 extension Notification.Name {
     static let afterglowForeground = Notification.Name("afterglow.foreground")
     static let afterglowBackground = Notification.Name("afterglow.background")
+    static let afterglowLeaving = Notification.Name("afterglow.leaving")
 }
 
 /// Locks the app to landscape right (home indicator and USB port on the right), the way the phone
