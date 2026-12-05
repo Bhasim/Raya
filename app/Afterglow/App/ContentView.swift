@@ -1,4 +1,5 @@
 import SwiftUI
+import GameController
 
 /// The stereo view with one thing over it: a cog in the top-right corner, outside what the lenses
 /// show, with the three settings that matter outside the viewer as checked items in its dropdown
@@ -307,6 +308,13 @@ final class MetalLayerView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     }
 
     @objc private func doubleTapped(_ gesture: UITapGestureRecognizer) {
+        // Only with a keyboard connected: the viewer's button taps the screen, and a double tap
+        // brought up the phone's own keyboard, unseen in the viewer, whose keys the next taps
+        // then pressed ("u", Enter: a search instead of WhatsApp, phone round 13).
+        guard isFirstResponder || GCKeyboard.coalesced != nil else {
+            log("[Phone] Double tap: no keyboard connected, the phone's keyboard stays hidden")
+            return
+        }
         if isFirstResponder { resignFirstResponder() } else { becomeFirstResponder() }
         log("[Phone] Keyboard \(isFirstResponder ? "shown" : "hidden")")
     }

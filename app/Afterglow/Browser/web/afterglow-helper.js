@@ -484,7 +484,9 @@
       t.dispatchEvent(new PointerEvent('pointerover', up(po)));
       t.dispatchEvent(new PointerEvent('pointermove', up(po)));
       t.dispatchEvent(new PointerEvent('pointerdown', po));
-      var touchable = 'ontouchstart' in window;
+      // A page served as on a computer (WhatsApp Web) gets a mouse's click only: its list did not
+      // open a chat under a finger's touches (phone round 13).
+      var touchable = 'ontouchstart' in window && !/Macintosh/.test(navigator.userAgent);
       if (touchable) fire(t, 'touchstart', p.x, p.y, false);
       t.dispatchEvent(new PointerEvent('pointerup', up(po)));
       var clickFollows = touchable ? fire(t, 'touchend', p.x, p.y, true) : true;
