@@ -74,6 +74,8 @@ final class Settings: ObservableObject {
     /// Phone view: a tap selects where it lands (1) instead of what the centre cursor is on (0).
     /// On by default in this fork: in the phone view a finger presses the button it touches.
     @Published var tapAtPoint: Bool { didSet { save("tapAtPoint", tapAtPoint ? 1 : 0) } }
+    /// The hand's ring menu: an open palm opens a ring of the apps round the hand (this fork).
+    @Published var handRing: Bool { didSet { save("handRing", handRing ? 1 : 0) } }
     /// The chip with heat, battery and time (this fork).
     @Published var statusChip: Bool { didSet { save("statusChip", statusChip ? 1 : 0) } }
     /// Raya, the voice assistant: listening for her wake phrase (off until turned on), and her
@@ -121,6 +123,7 @@ final class Settings: ObservableObject {
         demo = (options["demo"].flatMap(Int.init) ?? 0) != 0
         tapAtPoint = Self.read("tapAtPoint", options: options, default: 1) != 0
         statusChip = Self.read("statusChip", options: options, default: 1) != 0
+        handRing = Self.read("handRing", options: options, default: 1) != 0
         rayaEnabled = Self.read("raya", options: options, default: 0) != 0
         rayaLanguage = min(max(Self.read("rayaLanguage", options: options, default: 0), 0), 2)
         loading = false

@@ -59,6 +59,8 @@ final class Renderer {
     private(set) var raya: Raya?
     /// Heat, battery and time high on the right (Home/StatusChip.swift).
     private var statusChip: StatusChip?
+    /// The hand's ring menu: an open palm opens a ring of the apps round the hand (HandRingMenu).
+    private var handRing: HandRingMenu?
     /// A resize with the hands or two fingers in progress, and a corner being dragged.
     private var zoom: ZoomGesture?
     private var cornerDrag: WindowKind?
@@ -304,6 +306,9 @@ final class Renderer {
         raya.perform = { [weak self] command in self?.performRaya(command) ?? false }
         self.raya = raya
         statusChip = StatusChip(device: device)
+        let ring = HandRingMenu(device: device)
+        ring.onChoose = { [weak self] choice in self?.handRingChose(choice) }
+        handRing = ring
         wireSource()
         let toolbar = Toolbar(device: device, settings: settings)
         toolbar.onLaunch = { [weak self] app in self?.launch(app) }
@@ -781,6 +786,16 @@ final class Renderer {
             if !opened { log("[Assistant] Shortcuts did not open") }
         }
         return true
+    }
+
+    /// An icon of the hand's ring chosen: the same as its tile in the Home menu.
+    private func handRingChose(_ choice: HandRingMenu.Choice) {
+        switch choice {
+        case .app(let kind): launch(kind)
+        case .site(let site): openSite(site)
+        case .assistant(let assistant): startAssistant(assistant)
+        case .lock: lock?.lock(reason: "the hand menu")
+        }
     }
 
     /// A site tile or Raya: the browser opens (or comes back) on the site's own tab.
@@ -1473,6 +1488,9 @@ final class Renderer {
         var pinchHeld = tracked.contains { $0.pinched }
         if fakeHand?.pinched == true { pinchHeld = true }
         let ridingNow = (games?.current as? GridRide)?.riding ?? false
+        handRing?.update(hands: tracked, head: pointerOrigin, time: t2,
+                         allowed: settings.handRing && !lockedNow && !ridingNow && !(browser?.isImmersive ?? false)
+                            && !(media?.isProjected ?? false) && grab.phase == .idle && pageTouch == nil && fakeHand == nil)
         if let windows, !lockedNow, !ridingNow, !(browser?.isImmersive ?? false) {
             resizeWithHands(windows: windows, tracked: tracked, origin: pointerOrigin, direction: pointerDirection, select: &select, pinchHeld: pinchHeld)
             moveWithHands(windows: windows, tracked: tracked, origin: pointerOrigin, direction: pointerDirection, time: t2, select: &select)
@@ -1718,6 +1736,11 @@ final class Renderer {
                 if let t = raya.panel.texture { toolbarQuads.append((t, 29)) }
             }
         }
+        if let handRing, handRing.isOpen {
+            handRing.render()
+            if let t = handRing.panel.texture { toolbarQuads.append((t, 33)) }
+            handRing.drawRay(into: &overlay, eye: pointerOrigin)
+        }
         if let statusChip, settings.statusChip, !lockedNow, !(browser?.isImmersive ?? false), !(media?.isProjected ?? false) {
             statusChip.place(head: headInWorld)
             statusChip.render()
@@ -1937,6 +1960,7 @@ final class Renderer {
             for kind in WindowKind.pageWindows {                                 // 31, 32: page windows
                 if let w = windows?.window(kind), !w.minimized { vertices += w.pane.quad } else { vertices += BrowserWindow().quad }
             }
+            vertices += handRing?.panel.pane.quad ?? BrowserWindow().quad       // 33: the hand's ring
             while quadBuffers.count < 3 { quadBuffers.append(device.makeBuffer(length: 65536, options: .storageModeShared)!) }
             quadBufferIndex = (quadBufferIndex + 1) % quadBuffers.count
             let buffer = quadBuffers[quadBufferIndex]
@@ -2120,7 +2144,7 @@ final class Renderer {
                 encoder.setVertexBuffer(quadBuffer, offset: 0, index: 1)
                 // Raya's line and the status chip (slots 29 and 30) are drawn after the picture, so a
                 // photo never covers them (the owner's screenshot, 2026-11-30).
-                let topSlots: Set<Int> = [29, 30]
+                let topSlots: Set<Int> = [29, 30, 33]
                 for (_, texture, tint, slot) in quads where !topSlots.contains(slot) {
                     var tint = tint
                     encoder.setFragmentTexture(texture, index: 0)

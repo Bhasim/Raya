@@ -43,9 +43,10 @@ final class SettingsWindow {
             ("depth", String(localized: "3D passthrough"), settings.depthPassthrough),
             ("phone", String(localized: "Phone view"), settings.phoneView),
             ("passcode", String(localized: "Passcode"), hasPasscode()),
+            ("handring", String(localized: "Hand menu"), settings.handRing),
         ]
         for (i, (id, label, on)) in toggles.enumerated() {
-            m.append(.init(id: "toggle:\(id)", rect: CGRect(x: 0.03 + CGFloat(i % 2) * 0.485, y: 0.60 + CGFloat(i / 2) * 0.095, width: 0.465, height: 0.088),
+            m.append(.init(id: "toggle:\(id)", rect: CGRect(x: 0.03 + CGFloat(i % 2) * 0.485, y: 0.585 + CGFloat(i / 2) * 0.078, width: 0.465, height: 0.072),
                            label: label, wide: true, style: .row, value: on ? String(localized: "On") : String(localized: "Off"), accent: on))
         }
         panel.set(buttons: m, version: "settings|\(rows.map { $0.2 }.joined())|\(toggles.map { "\($0.2)" }.joined())")
@@ -72,6 +73,7 @@ final class SettingsWindow {
         case "toggle:occlusion": settings.occlusion.toggle()
         case "toggle:depth": settings.depthPassthrough.toggle()
         case "toggle:phone": settings.phoneView.toggle()
+        case "toggle:handring": settings.handRing.toggle()
         case "toggle:passcode": if hasPasscode() { onRemovePasscode?() } else { onSetPasscode?() }
         default: break
         }
