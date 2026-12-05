@@ -7,20 +7,21 @@ import UIKit
 /// seconds, the page stopped mid-link and WhatsApp said "Could not link device"). While a
 /// WhatsApp Web page is open and the app goes to the background, the app plays silence (the
 /// "audio" background mode) and the page an inaudible tone, so WebKit keeps the page going too;
-/// both stop when the app comes back, or after ten minutes. Logs [Background].
+/// both run while a WhatsApp Web page is open (sound may not start in the background). Logs [Background].
 @MainActor
 final class BackgroundKeepAlive {
     private var player: AVAudioPlayer?
     private var task: UIBackgroundTaskIdentifier = .invalid
-    private var stopper: Task<Void, Never>?
-    private static let maxSeconds: Double = 600
 
     /// Starts keeping alive, if `pages` (the open pages that need it) is not empty.
     func start(pages: [WKWebView]) {
         guard !pages.isEmpty, player == nil else { return }
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, options: [.mixWithOthers])
+            // Raya's listening category plays too; only a session that cannot play is changed.
+            if session.category != .playAndRecord && session.category != .playback {
+                try session.setCategory(.playback, options: [.mixWithOthers])
+            }
             try session.setActive(true)
             let player = try AVAudioPlayer(data: Self.silence())
             player.numberOfLoops = -1
@@ -35,16 +36,10 @@ final class BackgroundKeepAlive {
             MainActor.assumeIsolated { self?.stop(pages: []) }
         }
         for page in pages { page.evaluateJavaScript(Self.toneOn, completionHandler: nil) }
-        log("[Background] Keeping the app and \(pages.count) WhatsApp page(s) awake in the background")
-        stopper = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(Self.maxSeconds))
-            if !Task.isCancelled { self?.stop(pages: pages) }
-        }
+        log("[Background] Keeping the app and \(pages.count) WhatsApp page(s) awake while WhatsApp Web is open")
     }
 
     func stop(pages: [WKWebView]) {
-        stopper?.cancel()
-        stopper = nil
         guard player != nil else { return }
         player?.stop()
         player = nil
