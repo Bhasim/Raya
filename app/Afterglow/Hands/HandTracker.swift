@@ -103,6 +103,11 @@ final class HandTracker: @unchecked Sendable {
         var boneResults = 0
         var lastSpan: Float = 0
         var rejectedRun = 0
+        /// A hand close to the camera: its joints are smoothed again where they are drawn.
+        var near = false
+        /// The joints as drawn, eased towards the latest result at the render rate, and when.
+        var display: [SIMD3<Float>] = []
+        var displayTime: Double = 0
     }
 
     /// Results that cannot be the same hand a few images later are dropped as a miss, and the
@@ -191,11 +196,30 @@ final class HandTracker: @unchecked Sendable {
                 result.append(state)
                 continue
             }
+            // The drawn hand: a close hand's velocity is noise, so it is not carried on between
+            // results (the sawtooth was a shaking glove, owner 2026-12-06), and its joints are eased
+            // towards each result at the render rate, faster the further they have to go.
             let dt = Float(min(max(time - slot.imageTime, 0), Self.maxPredictionSeconds)) * Self.predictionGain
-            let shift = slot.velocity * dt
+            let shift = slot.near ? SIMD3<Float>.zero : slot.velocity * dt
             if simd_length(shift) > 0 {
                 state.joints = state.joints.map { $0 + shift }
                 state.pinchPoint += shift
+            }
+            if slot.near {
+                let target = state.joints
+                if slot.display.count != target.count || time - slot.displayTime > 0.3 {
+                    slot.display = target
+                } else if time > slot.displayTime {
+                    let step = Float(time - slot.displayTime)
+                    let gap = simd_distance(target[HandGeometry.wrist], slot.display[HandGeometry.wrist])
+                    let k = 1 - exp(-step * (8 + 150 * gap))
+                    for j in target.indices { slot.display[j] += (target[j] - slot.display[j]) * k }
+                }
+                slot.displayTime = time
+                state.joints = slot.display
+                state.pinchPoint = (slot.display[HandGeometry.thumbTip] + slot.display[HandGeometry.indexTip]) / 2
+            } else {
+                slot.display = []
             }
             result.append(state)
         }
@@ -494,6 +518,7 @@ final class HandTracker: @unchecked Sendable {
             // A hand close to the camera shakes more in the world (a pixel is a smaller distance
             // but the pose is noisier and edge-on), so its joints are smoothed harder.
             let near = span > 140
+            slot.near = near
             for (j, world) in rawJoints.enumerated() {
                 slot.jointFilters[j].minCutoff = near ? 0.9 : 2.5
                 slot.jointFilters[j].beta = near ? 7 : 22
