@@ -40,7 +40,7 @@ final class HandRingMenu {
 
     /// How long an open palm is held before the ring opens, and a finger on an icon before it opens.
     static let openHold: Double = 0.3
-    static let dwellSeconds: Double = 0.6
+    static let dwellSeconds: Double = 1.2
     /// The ring's radius and an icon's size, as shares of the panel's width.
     static let ringShare: Float = 0.34
     static let iconShare: Float = 0.12
@@ -91,9 +91,28 @@ final class HandRingMenu {
         return (reach(j, tip: 8, knuckle: 5), reach(j, tip: 12, knuckle: 9), reach(j, tip: 16, knuckle: 13), reach(j, tip: 20, knuckle: 17))
     }
 
-    private static func isOpenPalm(_ hand: TrackedHandState) -> Bool {
+    /// A real open palm facing the camera: all four fingers and the thumb out, the palm seen
+    /// face-on (its width a good share of its length, its plane turned to the head), the fingers of
+    /// a believable length. Three or four fingers, a hand edge-on or a hand pointing do not count.
+    private static func isOpenPalm(_ hand: TrackedHandState, head: SIMD3<Float>) -> Bool {
         guard let r = reaches(hand) else { return false }
-        return min(r.index, r.middle, r.ring, r.little) > 1.55
+        let fingers = [r.index, r.middle, r.ring, r.little]
+        guard fingers.min()! > 1.65, fingers.max()! < 2.8 else { return false }
+        let j = hand.joints
+        let length = simd_distance(j[9], j[0])
+        guard length > 1e-4 else { return false }
+        // The thumb stretched away from the palm.
+        guard simd_distance(j[4], j[5]) > length * 0.55 else { return false }
+        // The palm face-on: its width across the knuckles against its length.
+        let width = simd_distance(j[5], j[17])
+        guard width > length * 0.5, width < length * 1.2 else { return false }
+        // The palm's plane turned to the head.
+        let n = simd_cross(j[5] - j[0], j[17] - j[0])
+        let nl = simd_length(n)
+        let toHead = head - (j[0] + j[5] + j[17]) / 3
+        let tl = simd_length(toHead)
+        guard nl > 1e-6, tl > 1e-3 else { return false }
+        return abs(simd_dot(n / nl, toHead / tl)) > 0.7
     }
 
     private static func isFist(_ hand: TrackedHandState) -> Bool {
@@ -123,7 +142,7 @@ final class HandRingMenu {
         guard allowed else { if isOpen { close(why: "something else has the hands", time: time) }; openSince = nil; return }
         if !isOpen {
             guard time >= cooldownUntil else { openSince = nil; return }
-            if let hand = hands.first(where: { Self.isOpenPalm($0) && !$0.pinched }) {
+            if let hand = hands.first(where: { Self.isOpenPalm($0, head: head) && !$0.pinched }) {
                 if openSince == nil { openSince = time }
                 if let since = openSince, time - since >= Self.openHold {
                     isOpen = true

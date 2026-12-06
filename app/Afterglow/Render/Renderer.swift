@@ -1432,12 +1432,11 @@ final class Renderer {
         let fingerPageBefore = fingerPageNow
         fingerPressableNow = false
         fingerPageNow = false
-        var fingerClick = false
         do {
             let ridingEarly = (games?.current as? GridRide)?.riding ?? false
             let free = !(lock?.locked ?? false) && !ridingEarly && !(browser?.isImmersive ?? false) && !(media?.isProjected ?? false)
                 && grab.phase == .idle && pageTouch == nil && fakeHand == nil && !(handRing?.isShown ?? false)
-            fingerClick = fingerPointer.update(hands: tracked, head: headInWorld.columns.3.xyz, time: t2, allowed: free)
+            fingerPointer.update(hands: tracked, time: t2, allowed: free)
             if let ray = fingerPointer.ray(head: headInWorld.columns.3.xyz) {
                 let up = headInWorld.columns.1.xyz
                 let right = simd_normalize(simd_cross(ray.direction, up))
@@ -1481,7 +1480,7 @@ final class Renderer {
         // starting to pinch, and the tracker's left/right guess flipping mid-pinch made one pinch
         // two selects: play then pause at once (phone round 10, log "Pinch left ... Release right").
         let pinchedHands = tracked.filter(\.pinched).count
-        var select = pinchedHands > pinchedHandsWas || fingerClick
+        var select = pinchedHands > pinchedHandsWas
         // The finger laser opens what its dot rests on for half a second.
         fingerDwellProgress = 0
         let fingerNeeded = fingerPressableBefore ? 0.5 : 0.75
