@@ -70,6 +70,7 @@ final class Renderer {
     private var fingerPressableNow = false
     private var fingerPageNow = false
     private var fingerToolbarNow = false
+    private var fingerLoggedAt: Double = 0
     private var fingerDwellAnchor: SIMD3<Float>?
     private var fingerDwellStart: Double = 0
     private var fingerDwellFired = false
@@ -2080,6 +2081,12 @@ final class Renderer {
         if fingerNow {
             let eyeMid = headInWorld.columns.3.xyz
             let headForward = -headInWorld.columns.2.xyz
+            if t2 - fingerLoggedAt > 1 {
+                fingerLoggedAt = t2
+                let toTip = fingerPointer.tip - eyeMid
+                let off = acos(max(-1, min(1, simd_dot(simd_normalize(toTip), headForward)))) * 180 / .pi
+                log("[Finger] Aim: tip \(String(format: "%.2f", simd_length(toTip))) m from the head, \(String(format: "%.0f", off)) degrees off the view's middle, dot \(fingerDotAt == nil ? "on nothing" : "drawn")")
+            }
             if let target = fingerDotAt {
                 let reach = simd_distance(fingerPointer.tip, target)
                 if reach > 0.1 {
