@@ -64,11 +64,10 @@ final class AppWindow {
     /// Extra room above the pane for the app's own bar (the browser's tabs and address).
     var barGap: Float = 0.015
     static let widths: [Float] = [1.3, 1.8, 2.4, 3.2]
-    /// A window opens this far from the head (owner, 2026-12-06: not close to the eyes), and as
-    /// much wider, so it looks as big as it did at the old 1.4 m. A window moved nearer by hand
-    /// keeps that place.
-    static let openDistance: Float = 2.2
-    static let openScale: Float = 2.2 / 1.4
+    /// A window opens this far from the head, at its usual size, so it looks small (owner,
+    /// 2026-12-06: enlarged it filled the view). A window moved nearer by hand keeps that place.
+    static let openDistance: Float = 3.0
+    static let openScale: Float = 1.0
 
     init(kind: WindowKind, device: MTLDevice, aspect: Float) {
         self.kind = kind

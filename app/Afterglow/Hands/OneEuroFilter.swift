@@ -4,8 +4,8 @@ import simd
 /// speed, so a still hand holds steady and a moving one keeps up. The cutoff is minCutoff Hz at
 /// rest and rises by beta Hz per unit per second of smoothed speed.
 struct OneEuroFilter {
-    let minCutoff: Float
-    let beta: Float
+    var minCutoff: Float
+    var beta: Float
     let derivativeCutoff: Float
     private var value = SIMD3<Float>.zero
     private var derivative = SIMD3<Float>.zero

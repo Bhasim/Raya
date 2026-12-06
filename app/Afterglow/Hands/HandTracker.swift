@@ -378,7 +378,7 @@ final class HandTracker: @unchecked Sendable {
             // A hand held close to the camera (a big palm in the image) moves and turns fast in the
             // image, so its results differ more from one to the next without being wrong; the dot
             // of the finger laser froze on those drops (owner, 2026-12-06).
-            let nearEase: Float = span > 140 ? 1.8 : 1
+            let nearEase: Float = span > 140 ? 1.4 : 1
             if slot.state != nil, now - slot.imageTime < 0.1, slot.rejectedRun < Self.maxRejectedRun {
                 var why: String?
                 if slot.lastSpan > 0 && abs(span - slot.lastSpan) / slot.lastSpan > Self.maxSpanChange * nearEase {
@@ -466,7 +466,7 @@ final class HandTracker: @unchecked Sendable {
             }
             if let previous = slot.state, now - slot.imageTime < 0.1, slot.rejectedRun < Self.maxRejectedRun {
                 let jump = zip(rawJoints, previous.joints).map { simd_distance($0, $1) }.max() ?? 0
-                if jump > Self.maxJointJump * nearEase {
+                if jump > Self.maxJointJump {
                     slot.rejectedRun += 1
                     rejected += 1
                     if rejected <= 3 { log(String(format: "[Hands] Impossible pose dropped: a joint moved %.0f cm", jump * 100)) }
@@ -474,7 +474,12 @@ final class HandTracker: @unchecked Sendable {
                 }
             }
             var joints: [SIMD3<Float>] = []
+            // A hand close to the camera shakes more in the world (a pixel is a smaller distance
+            // but the pose is noisier and edge-on), so its joints are smoothed harder.
+            let near = span > 140
             for (j, world) in rawJoints.enumerated() {
+                slot.jointFilters[j].minCutoff = near ? 0.9 : 2.5
+                slot.jointFilters[j].beta = near ? 7 : 22
                 joints.append(slot.jointFilters[j].filter(world, time: now))
             }
             slot.rejectedRun = 0

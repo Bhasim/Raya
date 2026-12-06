@@ -732,9 +732,15 @@ final class Renderer {
     private func addReticle(_ p: SIMD3<Float>, hot: Bool, eye: SIMD3<Float>) {
         reticleThisFrame = true
         let size: Float = hot ? 0.022 : 0.018
+        let pinching = pinchedHandsWas > 0
         if fingerNow {
             // The finger's dot: light grey and see-through, so what is behind it still shows.
             if fingerDotAt == nil { fingerDotAt = p }
+            if pinching {
+                overlay.addDot(p, size: size * 2.6, eye: eye, color: SIMD4(1, 0.25, 0.85, 0.3))
+                overlay.addDot(p, size: size * 1.3, eye: eye, color: SIMD4(1, 0.25, 0.85, 0.85))
+                return
+            }
             // The dot swells as the half second passes.
             let grown = size * (1 + 0.7 * fingerDwellProgress)
             overlay.addDot(p, size: grown * 2.1, eye: eye, color: SIMD4(0.03, 0.03, 0.06, 0.22))
@@ -742,7 +748,7 @@ final class Renderer {
             return
         }
         overlay.addDot(p, size: size * 2.1, eye: eye, color: SIMD4(0.03, 0.02, 0.08, 0.55))
-        overlay.addDot(p, size: size, eye: eye, color: hot ? HandOverlay.pinchColor : SIMD4(1, 1, 1, 0.95))
+        overlay.addDot(p, size: size, eye: eye, color: (hot || pinching) ? HandOverlay.pinchColor : SIMD4(1, 1, 1, 0.95))
     }
 
     /// Whether a ray from `origin` along `direction` passes within `degrees` of `target`.

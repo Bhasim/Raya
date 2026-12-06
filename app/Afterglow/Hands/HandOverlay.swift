@@ -291,7 +291,8 @@ struct HandOverlay {
             addDot(joint, size: size, eye: eye, color: color)
         }
         if hand.pinched {
-            addDot(hand.pinchPoint, size: 0.028, eye: eye, color: SIMD4(0.7, 1.0, 1.0, 0.55))
+            addDot(hand.pinchPoint, size: 0.034, eye: eye, color: SIMD4(1.0, 0.25, 0.85, 0.35))
+            addDot(hand.pinchPoint, size: 0.016, eye: eye, color: SIMD4(1.0, 0.25, 0.85, 0.9))
         }
     }
 }

@@ -40,6 +40,13 @@ final class FingerPointer {
             return
         }
         let j = hand.joints
+        // The thumb coming to the index (a pinch click on what the dot rests on): the fingertip
+        // moves as the finger curls, and the dot slid off its target in that moment, so the pose
+        // stays where it was as the tips close in.
+        if hasPose, simd_distance(j[4], j[8]) < 0.05, time - lastPointing < 0.5 {
+            lastPointing = time
+            return
+        }
         if time - lastPointing > 0.5 { hasPose = false }
         lastPointing = time
         // The direction of the whole finger and hand (wrist to tip) steadies the short knuckle-to-tip
