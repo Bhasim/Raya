@@ -45,6 +45,9 @@ final class HandTracker: @unchecked Sendable {
     private static let maxReach: Float = 0.8
     private static let minHandDistance: Float = 0.05
     private static let tooCloseDistance: Float = 0.11
+    /// A hand Vision still sees but whose result was thrown out stays drawn as it was for this long
+    /// (owner, 2026-12-06: the glove vanished near the camera) instead of the 0.6 s grace.
+    private static let holdSeconds = 1.2
     private static let predictionGain: Float = 0.8
     private static let maxPredictionSeconds = 0.15
     private static let maxSpeedGapSeconds = 0.2
@@ -367,7 +370,7 @@ final class HandTracker: @unchecked Sendable {
                     if hand.confidences[HandGeometry.wrist] >= Self.sureTipConfidence {
                         // Eased towards the new reading, not replaced: near the camera each result's
                         // wrist differs, and the corrected one jumped with it.
-                        if let old = slot.wristInKnuckles { slot.wristInKnuckles = old + (offset - old) * 0.25 } else { slot.wristInKnuckles = offset }
+                        if let old = slot.wristInKnuckles { slot.wristInKnuckles = old + (offset - old) * 0.15 } else { slot.wristInKnuckles = offset }
                     }
                 } else {
                     let held = slot.wristInKnuckles ?? HandGeometry.typicalWrist
@@ -396,6 +399,7 @@ final class HandTracker: @unchecked Sendable {
                     slot.rejectedRun += 1
                     rejected += 1
                     if rejected <= 3 { log("[Hands] Impossible pose dropped: \(why)") }
+                    if slot.state != nil && now - slot.imageTime < Self.holdSeconds { slot.lastSeen = now }
                     continue
                 }
             }
@@ -410,7 +414,10 @@ final class HandTracker: @unchecked Sendable {
             // Closer than this the camera sees only part of the hand and Vision's pose is wrong
             // (palm span jumping 253 to 1387 px, owner's log 2026-12-06): the hand keeps its last
             // pose, and goes after the grace, rather than being drawn wrong.
-            if depth < Self.tooCloseDistance && !slot.acquiring { continue }
+            if depth < Self.tooCloseDistance && !slot.acquiring {
+                if slot.state != nil && now - slot.imageTime < Self.holdSeconds { slot.lastSeen = now }
+                continue
+            }
 
             // The scene depth at the palm places the hand where LiDAR saw it, and teaches the palm
             // size for when there is no depth (too close, or a phone without LiDAR). Placing by the
@@ -479,6 +486,7 @@ final class HandTracker: @unchecked Sendable {
                     slot.rejectedRun += 1
                     rejected += 1
                     if rejected <= 3 { log(String(format: "[Hands] Impossible pose dropped: a joint moved %.0f cm", jump * 100)) }
+                    if slot.state != nil && now - slot.imageTime < Self.holdSeconds { slot.lastSeen = now }
                     continue
                 }
             }
