@@ -42,7 +42,12 @@ final class FingerPointer {
         let j = hand.joints
         if time - lastPointing > 0.5 { hasPose = false }
         lastPointing = time
-        let direction = j[8] - j[5]
+        // The direction of the whole finger and hand (wrist to tip) steadies the short knuckle-to-tip
+        // vector, which jitters.
+        let short = j[8] - j[5], long = j[8] - j[0]
+        let shortLength = simd_length(short), longLength = simd_length(long)
+        guard shortLength > 1e-4, longLength > 1e-4 else { return }
+        let direction = short / shortLength + long / longLength
         let length = simd_length(direction)
         guard length > 1e-4 else { return }
         let k = hasPose ? 1 - exp(-dt * 18) : 1
@@ -60,7 +65,10 @@ final class FingerPointer {
         let l = simd_length(toTip)
         let d = simd_length(fingerDirection)
         guard l > 0.05, d > 1e-4 else { return nil }
-        let blended = toTip / l + fingerDirection / d * 0.35
+        // Near the head a small move of the fingertip swings the head-to-tip line a lot, so the
+        // finger's own direction counts more; with the arm out the line to the tip is steadier.
+        let weight = Float(min(max(0.9 - (l - 0.25) * 1.2, 0.3), 0.9))
+        let blended = toTip / l + fingerDirection / d * weight
         let bl = simd_length(blended)
         guard bl > 1e-4 else { return nil }
         return (head, blended / bl)

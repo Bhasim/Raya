@@ -69,6 +69,7 @@ final class Renderer {
     /// dwell on it: half a second there opens it, once, until the dot moves away.
     private var fingerPressableNow = false
     private var fingerPageNow = false
+    private var fingerToolbarNow = false
     private var fingerDwellAnchor: SIMD3<Float>?
     private var fingerDwellStart: Double = 0
     private var fingerDwellFired = false
@@ -1430,8 +1431,10 @@ final class Renderer {
         fingerDotAt = nil
         let fingerPressableBefore = fingerPressableNow
         let fingerPageBefore = fingerPageNow
+        let fingerToolbarBefore = fingerToolbarNow
         fingerPressableNow = false
         fingerPageNow = false
+        fingerToolbarNow = false
         do {
             let ridingEarly = (games?.current as? GridRide)?.riding ?? false
             let free = !(lock?.locked ?? false) && !ridingEarly && !(browser?.isImmersive ?? false) && !(media?.isProjected ?? false)
@@ -1483,7 +1486,8 @@ final class Renderer {
         var select = pinchedHands > pinchedHandsWas
         // The finger laser opens what its dot rests on for half a second.
         fingerDwellProgress = 0
-        let fingerNeeded = fingerPressableBefore ? 0.5 : 0.75
+        // The bottom bar's buttons wait longer: a stray rest on "Hands" once switched the outline off.
+        let fingerNeeded = fingerPressableBefore ? (fingerToolbarBefore ? 1.0 : 0.5) : 0.75
         if fingerNow, fingerPressableBefore || fingerPageBefore {
             let at = pointerDirection
             if let anchor = fingerDwellAnchor, simd_distance(anchor, at) < (fingerDwellFired ? 0.08 : 0.04) {
@@ -2063,6 +2067,9 @@ final class Renderer {
                                          places?.panel, media?.grid, media?.controls, games?.panel, games?.controlsPanel, games?.summaryPanel,
                                          chrome?.panel, keyboard?.panel]
                 + (windows?.visible.map { Optional($0.titleBar) } ?? [])
+            if let toolbar {
+                fingerToolbarNow = [toolbar.panel, toolbar.tray, toolbar.menu].contains { $0.hovered != nil && $0.pane.hit(origin: pointerOrigin, direction: pointerDirection) != nil }
+            }
             fingerPressableNow = panels.contains { panel in
                 guard let panel, panel.hovered != nil else { return false }
                 return panel.pane.hit(origin: pointerOrigin, direction: pointerDirection) != nil
