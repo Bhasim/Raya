@@ -1738,7 +1738,7 @@ final class Renderer {
                 if let t = raya.panel.texture { toolbarQuads.append((t, 29)) }
             }
         }
-        if let handRing, handRing.isOpen {
+        if let handRing, handRing.isShown {
             handRing.render()
             if let t = handRing.panel.texture { toolbarQuads.append((t, 33)) }
             handRing.drawRay(into: &overlay, eye: pointerOrigin)

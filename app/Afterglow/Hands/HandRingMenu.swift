@@ -40,7 +40,7 @@ final class HandRingMenu {
 
     /// How long an open palm is held before the ring opens, and a finger on an icon before it opens.
     static let openHold: Double = 0.5
-    static let dwellSeconds: Double = 1.0
+    static let dwellSeconds: Double = 0.6
     /// The ring's radius and an icon's size, as shares of the panel's width.
     static let ringShare: Float = 0.34
     static let iconShare: Float = 0.12
@@ -52,6 +52,12 @@ final class HandRingMenu {
     /// What the owner's finger is on, and how far through the second.
     private(set) var selected: Int?
     private(set) var progress: Double = 0
+    /// How far open the ring is, 0...1: it blooms open over 0.7 s and folds shut over 0.4 s.
+    private(set) var bloom: Double = 0
+    var isShown: Bool { bloom > 0.001 }
+    /// The icon just chosen, kept large with a ripple while the ring folds shut.
+    private var flash: Int?
+    private var flashAt: Double = 0
     var onChoose: ((Choice) -> Void)?
 
     private var anchor = SIMD3<Float>.zero
@@ -112,6 +118,8 @@ final class HandRingMenu {
     func update(hands: [TrackedHandState], head: SIMD3<Float>, time: Double, allowed: Bool) {
         let dt = Float(min(max(time - lastTime, 0), 0.1))
         lastTime = time
+        bloom = isOpen ? min(1, bloom + Double(dt) / 0.7) : max(0, bloom - Double(dt) / 0.4)
+        if !isShown { flash = nil }
         guard allowed else { if isOpen { close(why: "something else has the hands", time: time) }; openSince = nil; return }
         if !isOpen {
             guard time >= cooldownUntil else { openSince = nil; return }
@@ -123,6 +131,7 @@ final class HandRingMenu {
                     lostSince = nil
                     fistSince = nil
                     selected = nil
+                    flash = nil
                     poseLostAt = nil
                     knuckles = Self.knuckleCentre(hand)
                     anchor = knuckles
@@ -179,6 +188,8 @@ final class HandRingMenu {
             if progress >= 1, let chosen = selected {
                 let item = Self.items[chosen]
                 log("[HandMenu] Chose \(item.name)")
+                flash = chosen
+                flashAt = time
                 close(why: "chosen", time: time)
                 onChoose?(item.choice)
             }
@@ -229,33 +240,35 @@ final class HandRingMenu {
         return anchor + panel.pane.right * (r * cos(a)) + panel.pane.up * (r * sin(a))
     }
 
-    /// The ring's picture, redrawn when the choice or the second's step changes.
+    /// The ring's picture, redrawn when the choice, the bloom or the ripple moves a step.
     func render() {
-        guard isOpen else { return }
-        let step = Int(progress * 12)
-        panel.set(buttons: [], version: "ring|\(selected ?? -1)|\(step)")
-        panel.render(HandRingView(selected: selected, progress: Double(step) / 12))
+        guard isShown else { return }
+        let focus = selected ?? flash
+        let grow = selected != nil ? progress : (flash != nil ? 1 : 0)
+        let ripple = flash != nil ? min(1, max(0, (lastTime - flashAt) / 0.8)) : -1
+        let bloomStep = Int(bloom * 20), growStep = Int(grow * 20), rippleStep = Int(ripple * 20)
+        panel.set(buttons: [], version: "ring|\(focus ?? -1)|\(bloomStep)|\(growStep)|\(rippleStep)")
+        panel.render(HandRingView(focus: focus, bloom: Double(bloomStep) / 20, grow: Double(growStep) / 20, ripple: ripple < 0 ? nil : Double(rippleStep) / 20))
     }
 
     /// The line from the knuckles to the icon the finger is on.
     func drawRay(into overlay: inout HandOverlay, eye: SIMD3<Float>) {
         guard isOpen, let selected else { return }
-        overlay.addSoftBone(knuckles, iconPosition(selected), width: 0.003, eye: eye, color: SIMD4(0.6, 0.97, 1.0, 0.7))
+        overlay.addSoftBone(knuckles, iconPosition(selected), width: 0.003, eye: eye, color: SIMD4(1, 1, 1, 0.4))
     }
 }
 
-/// The ring: the icons evenly round a circle, coloured by group, the one under the finger larger
-/// with its name inside the ring and an arc filling round it over the second.
+/// The ring: the icons evenly round a circle in the windows' grey glass, no band behind them. They
+/// bloom open from the centre one after another, turning a little as they go; the one under the
+/// finger swells and darkens like a drop of water landing on it, and a ripple spreads from it when
+/// it is chosen. Its name sits inside the ring.
 struct HandRingView: View {
-    let selected: Int?
-    let progress: Double
+    let focus: Int?
+    let bloom: Double
+    let grow: Double
+    let ripple: Double?
 
-    private static let palette: [(fill: Color, border: Color, icon: Color)] = [
-        (Color(red: 0.03, green: 0.31, blue: 0.25), Color(red: 0.11, green: 0.62, blue: 0.46), Color(red: 0.62, green: 0.88, blue: 0.80)),
-        (Color(red: 0.27, green: 0.27, blue: 0.25), Color(red: 0.53, green: 0.53, blue: 0.50), Color(red: 0.83, green: 0.82, blue: 0.78)),
-        (Color(red: 0.44, green: 0.17, blue: 0.07), Color(red: 0.85, green: 0.35, blue: 0.19), Color(red: 0.96, green: 0.77, blue: 0.70)),
-        (Color(red: 0.24, green: 0.20, blue: 0.54), Color(red: 0.50, green: 0.47, blue: 0.87), Color(red: 0.81, green: 0.80, blue: 0.96)),
-    ]
+    private static func ease(_ t: Double) -> Double { 1 - pow(1 - min(max(t, 0), 1), 3) }
 
     var body: some View {
         GeometryReader { geo in
@@ -264,30 +277,36 @@ struct HandRingView: View {
             let d = size * CGFloat(HandRingMenu.iconShare)
             let n = HandRingMenu.items.count
             ZStack {
-                Circle().stroke(Color.white.opacity(0.12), lineWidth: 3).frame(width: r * 2, height: r * 2).position(x: size / 2, y: size / 2)
                 ForEach(0..<n, id: \.self) { i in
-                    let a = -Double.pi / 2 + Double(i) * 2 * Double.pi / Double(n)
+                    let l = min(max(bloom * 1.6 - Double(i) * 0.045, 0), 1)
+                    let reach = Self.ease(l)
+                    let turn = -(1 - reach) * 0.9
+                    let a = -Double.pi / 2 + Double(i) * 2 * Double.pi / Double(n) + turn
                     let item = HandRingMenu.items[i]
-                    let colours = Self.palette[item.group]
-                    let on = selected == i
+                    let on = focus == i
+                    let swell = on ? Self.ease(grow) : 0
+                    let shape = 0.3 + 0.7 * reach
                     ZStack {
-                        Circle().fill(colours.fill.opacity(0.92))
-                        Circle().strokeBorder(on ? Color.white : colours.border, lineWidth: on ? 6 : 4)
+                        Circle().fill(LinearGradient(colors: [PanelStyle.glassTop, PanelStyle.glassBottom], startPoint: .top, endPoint: .bottom))
+                        Circle().fill(Color.black.opacity(0.28 * swell))
+                        Circle().strokeBorder(Color.white.opacity(0.30 + 0.5 * swell), lineWidth: 3 + 2 * swell)
                         Image(systemName: item.symbol)
                             .font(.system(size: d * 0.44, weight: .semibold))
-                            .foregroundStyle(colours.icon)
-                        if on {
-                            Circle().trim(from: 0, to: progress)
-                                .stroke(Color(red: 0.6, green: 0.97, blue: 1.0), style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                                .frame(width: d + 26, height: d + 26)
+                            .foregroundStyle(Color.white)
+                        if on, let ripple, ripple > 0, ripple < 1 {
+                            Circle()
+                                .stroke(Color.white.opacity(0.55 * (1 - ripple)), lineWidth: 5)
+                                .scaleEffect(1.4 * (1 + 0.7 * Self.ease(ripple)))
                         }
                     }
                     .frame(width: d, height: d)
-                    .scaleEffect(on ? 1.22 : 1)
-                    .position(x: size / 2 + r * CGFloat(cos(a)), y: size / 2 + r * CGFloat(sin(a)))
+                    .scaleEffect((on ? 1 + 0.4 * swell : 1) * shape)
+                    .opacity(min(1, l * 3))
+                    .shadow(color: .black.opacity(0.35 * swell), radius: 10 * swell, y: 4 * swell)
+                    .zIndex(on ? 2 : 1)
+                    .position(x: size / 2 + r * CGFloat(reach * cos(a)), y: size / 2 + r * CGFloat(reach * sin(a)))
                 }
-                if let s = selected {
+                if let s = focus, bloom >= 1 {
                     let a = -Double.pi / 2 + Double(s) * 2 * Double.pi / Double(n)
                     Text(verbatim: HandRingMenu.items[s].name)
                         .font(.system(size: size * 0.045, weight: .medium))
