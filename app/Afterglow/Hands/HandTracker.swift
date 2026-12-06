@@ -375,13 +375,17 @@ final class HandTracker: @unchecked Sendable {
             // Is this a pose the tracked hand can have taken since its last result?
             let span = HandGeometry.palmSpan(hand.landmarks)
             let bones = Self.fingerBones.map { simd_distance(hand.landmarks[$0.1], hand.landmarks[$0.0]) / max(span, 1) }
+            // A hand held close to the camera (a big palm in the image) moves and turns fast in the
+            // image, so its results differ more from one to the next without being wrong; the dot
+            // of the finger laser froze on those drops (owner, 2026-12-06).
+            let nearEase: Float = span > 140 ? 1.8 : 1
             if slot.state != nil, now - slot.imageTime < 0.1, slot.rejectedRun < Self.maxRejectedRun {
                 var why: String?
-                if slot.lastSpan > 0 && abs(span - slot.lastSpan) / slot.lastSpan > Self.maxSpanChange {
+                if slot.lastSpan > 0 && abs(span - slot.lastSpan) / slot.lastSpan > Self.maxSpanChange * nearEase {
                     why = String(format: "palm span %.0f -> %.0f px", slot.lastSpan, span)
                 } else if slot.boneResults >= 5 {
-                    let off = zip(bones, slot.boneLengths).filter { abs($0 - $1) / max($1, 1e-3) > Self.maxBoneChange }.count
-                    if off > Self.maxBonesOff { why = "\(off) finger bones changed length" }
+                    let off = zip(bones, slot.boneLengths).filter { abs($0 - $1) / max($1, 1e-3) > Self.maxBoneChange * nearEase }.count
+                    if off > Self.maxBonesOff + (nearEase > 1 ? 4 : 0) { why = "\(off) finger bones changed length" }
                 }
                 if let why {
                     slot.rejectedRun += 1
@@ -462,7 +466,7 @@ final class HandTracker: @unchecked Sendable {
             }
             if let previous = slot.state, now - slot.imageTime < 0.1, slot.rejectedRun < Self.maxRejectedRun {
                 let jump = zip(rawJoints, previous.joints).map { simd_distance($0, $1) }.max() ?? 0
-                if jump > Self.maxJointJump {
+                if jump > Self.maxJointJump * nearEase {
                     slot.rejectedRun += 1
                     rejected += 1
                     if rejected <= 3 { log(String(format: "[Hands] Impossible pose dropped: a joint moved %.0f cm", jump * 100)) }

@@ -36,7 +36,7 @@ final class FingerPointer {
         let hand = hands.filter { !$0.pinched && $0.joints.count == HandGeometry.jointCount && Self.isPointing($0.joints) }
             .max { $0.confidence < $1.confidence }
         guard let hand else {
-            if time - lastPointing > 0.35 { reset() }
+            if time - lastPointing > 0.5 { reset() }
             return
         }
         let j = hand.joints
