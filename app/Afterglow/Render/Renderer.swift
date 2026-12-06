@@ -61,6 +61,10 @@ final class Renderer {
     private var statusChip: StatusChip?
     /// The hand's ring menu: an open palm opens a ring of the apps round the hand (HandRingMenu).
     private var handRing: HandRingMenu?
+    private let fingerPointer = FingerPointer()
+    /// The finger laser is aiming this frame: the pointer follows it, and its dot is grey.
+    private var fingerNow = false
+    private var fingerDotAt: SIMD3<Float>?
     /// A resize with the hands or two fingers in progress, and a corner being dragged.
     private var zoom: ZoomGesture?
     private var cornerDrag: WindowKind?
@@ -718,6 +722,13 @@ final class Renderer {
     private func addReticle(_ p: SIMD3<Float>, hot: Bool, eye: SIMD3<Float>) {
         reticleThisFrame = true
         let size: Float = hot ? 0.022 : 0.018
+        if fingerNow {
+            // The finger's dot: light grey and see-through, so what is behind it still shows.
+            if fingerDotAt == nil { fingerDotAt = p }
+            overlay.addDot(p, size: size * 2.1, eye: eye, color: SIMD4(0.03, 0.03, 0.06, 0.22))
+            overlay.addDot(p, size: size, eye: eye, color: SIMD4(0.82, 0.84, 0.88, 0.55))
+            return
+        }
         overlay.addDot(p, size: size * 2.1, eye: eye, color: SIMD4(0.03, 0.02, 0.08, 0.55))
         overlay.addDot(p, size: size, eye: eye, color: hot ? HandOverlay.pinchColor : SIMD4(1, 1, 1, 0.95))
     }
@@ -1387,8 +1398,8 @@ final class Renderer {
             pointerHead.columns.1 = SIMD4(trueUp, 0)
             pointerHead.columns.2 = SIMD4(-worldDir, 0)
         }
-        let pointerOrigin = pointerHead.columns.3.xyz
-        let pointerDirection = -pointerHead.columns.2.xyz
+        var pointerOrigin = pointerHead.columns.3.xyz
+        var pointerDirection = -pointerHead.columns.2.xyz
         // Home opens on its own a second in, over the surroundings: the launcher is the first thing seen.
         if !homeOpened, t2 - launchTime > 1, uiWindow != nil, lock?.locked != true { homeOpened = true; launch(WindowKind.home) }
         if settings.browserOpen && browser == nil && uiWindow != nil && windows?.window(.browser) == nil { launch(WindowKind.browser) }
@@ -1402,6 +1413,28 @@ final class Renderer {
         if let hands = source.hands {
             tracked = hands.hands(at: predictTo)
             hands.hertz = settings.handHzLive
+        }
+        // The finger laser: while a finger aims, the pointer's ray goes to the fingertip instead of
+        // straight ahead, and everything that hovers or selects follows it.
+        fingerNow = false
+        fingerDotAt = nil
+        var fingerClick = false
+        do {
+            let ridingEarly = (games?.current as? GridRide)?.riding ?? false
+            let free = !(lock?.locked ?? false) && !ridingEarly && !(browser?.isImmersive ?? false) && !(media?.isProjected ?? false)
+                && grab.phase == .idle && pageTouch == nil && fakeHand == nil && !(handRing?.isShown ?? false)
+            fingerClick = fingerPointer.update(hands: tracked, head: headInWorld.columns.3.xyz, time: t2, allowed: free)
+            if let ray = fingerPointer.ray(head: headInWorld.columns.3.xyz) {
+                let up = headInWorld.columns.1.xyz
+                let right = simd_normalize(simd_cross(ray.direction, up))
+                let trueUp = simd_cross(right, ray.direction)
+                pointerHead.columns.0 = SIMD4(right, 0)
+                pointerHead.columns.1 = SIMD4(trueUp, 0)
+                pointerHead.columns.2 = SIMD4(-ray.direction, 0)
+                pointerOrigin = ray.origin
+                pointerDirection = ray.direction
+                fingerNow = true
+            }
         }
         // The lock: while locked only the keypad draws and takes the gaze.
         var lockedNow = false
@@ -1434,7 +1467,7 @@ final class Renderer {
         // starting to pinch, and the tracker's left/right guess flipping mid-pinch made one pinch
         // two selects: play then pause at once (phone round 10, log "Pinch left ... Release right").
         let pinchedHands = tracked.filter(\.pinched).count
-        var select = pinchedHands > pinchedHandsWas
+        var select = pinchedHands > pinchedHandsWas || fingerClick
         pinchedHandsWas = pinchedHands
         // A controller: A selects, B closes a menu or app, the left stick scrolls or looks, the
         // right stick looks in desk mode.
@@ -1985,6 +2018,32 @@ final class Renderer {
         // where they are looking (there was none in empty space, phone round 12).
         if !reticleThisFrame, !lockedNow, !ridingNow, !(browser?.isImmersive ?? false), !(media?.isProjected ?? false) {
             addReticle(pointerOrigin + pointerDirection * 1.3, hot: false, eye: pointerOrigin)
+        }
+        // The finger laser's extras: the dotted line from the fingertip to its dot, and the head's own
+        // dot (pink as before) wherever the head is looking.
+        if fingerNow {
+            let eyeMid = headInWorld.columns.3.xyz
+            let headForward = -headInWorld.columns.2.xyz
+            if let target = fingerDotAt {
+                let reach = simd_distance(fingerPointer.tip, target)
+                if reach > 0.1 {
+                    let step: Float = 0.04
+                    var d = step * 1.5
+                    while d < reach - step {
+                        overlay.addDot(fingerPointer.tip + (target - fingerPointer.tip) / reach * d, size: 0.004, eye: eyeMid, color: SIMD4(1, 1, 1, 0.38))
+                        d += step
+                    }
+                }
+            }
+            var headAt = eyeMid + headForward * 1.3
+            var headHot = false
+            if let windows {
+                for w in windows.visible {
+                    if let h = w.pane.hit(origin: eyeMid, direction: headForward) { headAt = h.point - headForward * 0.01; headHot = true; break }
+                }
+            }
+            let size: Float = headHot ? 0.022 : 0.018
+            overlay.addDot(headAt, size: size, eye: eyeMid, color: headHot ? SIMD4(1.0, 0.25, 0.85, 0.7) : SIMD4(1, 1, 1, 0.55))
         }
         var overlayBuffer: MTLBuffer?
         if !overlay.vertices.isEmpty {
