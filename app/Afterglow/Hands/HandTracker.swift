@@ -44,11 +44,12 @@ final class HandTracker: @unchecked Sendable {
     private static let skinToJoints: Float = 0.01
     private static let maxReach: Float = 0.8
     private static let minHandDistance: Float = 0.05
+    private static let tooCloseDistance: Float = 0.11
     private static let predictionGain: Float = 0.8
     private static let maxPredictionSeconds = 0.15
     private static let maxSpeedGapSeconds = 0.2
     private static let speedBlend: Float = 0.5
-    private static let edgeMargin: Float = 0.04   // of the image's width, where a pinch may not start
+    private static let edgeMargin: Float = 0.025   // of the image's width, where a pinch may not start
     private static let sureTipConfidence: Float = 0.4   // a fingertip Vision was less sure of was hidden, and guessed
     private static let seenTipConfidence: Float = 0.15  // below this a tip was not seen at all, so no pinch starts on it
     private static let hiddenTipConfidence: Float = 0.05  // a tip hidden behind the other, which is sure: still a pinch
@@ -363,7 +364,11 @@ final class HandTracker: @unchecked Sendable {
             if let frame = HandGeometry.knuckleFrame(hand.landmarks) {
                 let offset = HandGeometry.wristInKnuckles(hand.landmarks, frame: frame)
                 if offset.y >= HandGeometry.minWristAway {
-                    if hand.confidences[HandGeometry.wrist] >= Self.sureTipConfidence { slot.wristInKnuckles = offset }
+                    if hand.confidences[HandGeometry.wrist] >= Self.sureTipConfidence {
+                        // Eased towards the new reading, not replaced: near the camera each result's
+                        // wrist differs, and the corrected one jumped with it.
+                        if let old = slot.wristInKnuckles { slot.wristInKnuckles = old + (offset - old) * 0.25 } else { slot.wristInKnuckles = offset }
+                    }
                 } else {
                     let held = slot.wristInKnuckles ?? HandGeometry.typicalWrist
                     hand.landmarks[HandGeometry.wrist] = HandGeometry.wristPixel(held, frame: frame)
@@ -402,6 +407,10 @@ final class HandTracker: @unchecked Sendable {
             guard fit.rmsError.isFinite, fit.position.z > Self.minHandDistance else { continue }
             var depth = fit.position.z
             if slot.acquiring && depth > Self.maxReach { continue }   // a stray "hand" far away
+            // Closer than this the camera sees only part of the hand and Vision's pose is wrong
+            // (palm span jumping 253 to 1387 px, owner's log 2026-12-06): the hand keeps its last
+            // pose, and goes after the grace, rather than being drawn wrong.
+            if depth < Self.tooCloseDistance && !slot.acquiring { continue }
 
             // The scene depth at the palm places the hand where LiDAR saw it, and teaches the palm
             // size for when there is no depth (too close, or a phone without LiDAR). Placing by the
@@ -571,8 +580,11 @@ final class HandTracker: @unchecked Sendable {
             // row are what steady it.
             let tipDistance = simd_distance(rawJoints[HandGeometry.thumbTip], rawJoints[HandGeometry.indexTip])
             slot.pinch.startResults = pinchStartResults
+            // A hand close to the camera whose tips are both poorly seen (0.35 and 0.25 in the log)
+            // is Vision guessing: that doesn't count towards a pinch.
+            let nearUnsure = depth < 0.25 && max(tipConfidences.0, tipConfidences.1) < 0.6
             let pinched = slot.pinch.update(tipDistance: tipDistance, allowStart: tipsInside && !isEdgeOn && indexBent,
-                                            tipsSure: tipsSure, startCounts: tipsSeen)
+                                            tipsSure: tipsSure, startCounts: tipsSeen && !nearUnsure)
             // A pinch the tips are making that cannot start: say why, once a second, so a real pinch
             // that fails to register can be read off the log.
             if !pinched && tipDistance < 0.025 && !(tipsInside && !isEdgeOn && indexBent && tipsSeen) && now - lastBlockedLog > 1 {
