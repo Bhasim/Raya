@@ -65,6 +65,13 @@ final class Renderer {
     /// The finger laser is aiming this frame: the pointer follows it, and its dot is grey.
     private var fingerNow = false
     private var fingerDotAt: SIMD3<Float>?
+    /// Where the finger's dot is on something that can be pressed, and the dwell on it: half a
+    /// second there opens it, once, until the dot moves away.
+    private var fingerHotAt: SIMD3<Float>?
+    private var fingerDwellAnchor: SIMD3<Float>?
+    private var fingerDwellStart: Double = 0
+    private var fingerDwellFired = false
+    private var fingerDwellProgress: Float = 0
     /// A resize with the hands or two fingers in progress, and a corner being dragged.
     private var zoom: ZoomGesture?
     private var cornerDrag: WindowKind?
@@ -725,8 +732,11 @@ final class Renderer {
         if fingerNow {
             // The finger's dot: light grey and see-through, so what is behind it still shows.
             if fingerDotAt == nil { fingerDotAt = p }
-            overlay.addDot(p, size: size * 2.1, eye: eye, color: SIMD4(0.03, 0.03, 0.06, 0.22))
-            overlay.addDot(p, size: size, eye: eye, color: SIMD4(0.82, 0.84, 0.88, 0.55))
+            if hot, fingerHotAt == nil { fingerHotAt = p }
+            // The dot swells as the half second passes.
+            let grown = size * (1 + 0.7 * fingerDwellProgress)
+            overlay.addDot(p, size: grown * 2.1, eye: eye, color: SIMD4(0.03, 0.03, 0.06, 0.22))
+            overlay.addDot(p, size: grown, eye: eye, color: SIMD4(0.82, 0.84, 0.88, 0.55))
             return
         }
         overlay.addDot(p, size: size * 2.1, eye: eye, color: SIMD4(0.03, 0.02, 0.08, 0.55))
@@ -1418,12 +1428,13 @@ final class Renderer {
         // straight ahead, and everything that hovers or selects follows it.
         fingerNow = false
         fingerDotAt = nil
-        var fingerClick = false
+        let fingerHotBefore = fingerHotAt
+        fingerHotAt = nil
         do {
             let ridingEarly = (games?.current as? GridRide)?.riding ?? false
             let free = !(lock?.locked ?? false) && !ridingEarly && !(browser?.isImmersive ?? false) && !(media?.isProjected ?? false)
                 && grab.phase == .idle && pageTouch == nil && fakeHand == nil && !(handRing?.isShown ?? false)
-            fingerClick = fingerPointer.update(hands: tracked, head: headInWorld.columns.3.xyz, time: t2, allowed: free)
+            fingerPointer.update(hands: tracked, time: t2, allowed: free)
             if let ray = fingerPointer.ray(head: headInWorld.columns.3.xyz) {
                 let up = headInWorld.columns.1.xyz
                 let right = simd_normalize(simd_cross(ray.direction, up))
@@ -1467,7 +1478,29 @@ final class Renderer {
         // starting to pinch, and the tracker's left/right guess flipping mid-pinch made one pinch
         // two selects: play then pause at once (phone round 10, log "Pinch left ... Release right").
         let pinchedHands = tracked.filter(\.pinched).count
-        var select = pinchedHands > pinchedHandsWas || fingerClick
+        var select = pinchedHands > pinchedHandsWas
+        // The finger laser opens what its dot rests on for half a second.
+        fingerDwellProgress = 0
+        if fingerNow, let at = fingerHotBefore {
+            if let anchor = fingerDwellAnchor, simd_distance(anchor, at) < (fingerDwellFired ? 0.05 : 0.03) {
+                if !fingerDwellFired {
+                    fingerDwellProgress = Float(min(1, (t2 - fingerDwellStart) / 0.5))
+                    if t2 - fingerDwellStart >= 0.5 {
+                        fingerDwellFired = true
+                        fingerDwellProgress = 0
+                        select = true
+                        log("[Finger] Dwell: opened what the dot rests on")
+                    }
+                }
+            } else {
+                fingerDwellAnchor = at
+                fingerDwellStart = t2
+                fingerDwellFired = false
+            }
+        } else {
+            fingerDwellAnchor = nil
+            fingerDwellFired = false
+        }
         pinchedHandsWas = pinchedHands
         // A controller: A selects, B closes a menu or app, the left stick scrolls or looks, the
         // right stick looks in desk mode.

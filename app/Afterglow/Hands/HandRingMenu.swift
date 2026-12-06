@@ -39,7 +39,7 @@ final class HandRingMenu {
     ]
 
     /// How long an open palm is held before the ring opens, and a finger on an icon before it opens.
-    static let openHold: Double = 0.5
+    static let openHold: Double = 0.3
     static let dwellSeconds: Double = 0.6
     /// The ring's radius and an icon's size, as shares of the panel's width.
     static let ringShare: Float = 0.34
@@ -52,7 +52,7 @@ final class HandRingMenu {
     /// What the owner's finger is on, and how far through the second.
     private(set) var selected: Int?
     private(set) var progress: Double = 0
-    /// How far open the ring is, 0...1: it blooms open over 0.7 s and folds shut over 0.4 s.
+    /// How far open the ring is, 0...1: it blooms open over 0.45 s and folds shut over 0.25 s.
     private(set) var bloom: Double = 0
     var isShown: Bool { bloom > 0.001 }
     /// The icon just chosen, kept large with a ripple while the ring folds shut.
@@ -118,7 +118,7 @@ final class HandRingMenu {
     func update(hands: [TrackedHandState], head: SIMD3<Float>, time: Double, allowed: Bool) {
         let dt = Float(min(max(time - lastTime, 0), 0.1))
         lastTime = time
-        bloom = isOpen ? min(1, bloom + Double(dt) / 0.7) : max(0, bloom - Double(dt) / 0.4)
+        bloom = isOpen ? min(1, bloom + Double(dt) / 0.45) : max(0, bloom - Double(dt) / 0.25)
         if !isShown { flash = nil }
         guard allowed else { if isOpen { close(why: "something else has the hands", time: time) }; openSince = nil; return }
         if !isOpen {
@@ -158,7 +158,7 @@ final class HandRingMenu {
 
         if Self.isFist(hand) {
             if fistSince == nil { fistSince = time }
-            if let since = fistSince, time - since > 0.5 { close(why: "a fist", time: time); return }
+            if let since = fistSince, time - since > 0.2 { close(why: "a fist", time: time); return }
         } else {
             fistSince = nil
         }
@@ -217,7 +217,7 @@ final class HandRingMenu {
         isOpen = false
         selected = nil
         progress = 0
-        cooldownUntil = time + 1.5
+        cooldownUntil = time + 0.8
         log("[HandMenu] Closed (\(why))")
     }
 
