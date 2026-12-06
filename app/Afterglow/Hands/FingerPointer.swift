@@ -65,9 +65,10 @@ final class FingerPointer {
         let l = simd_length(toTip)
         let d = simd_length(fingerDirection)
         guard l > 0.05, d > 1e-4 else { return nil }
-        // Near the head a small move of the fingertip swings the head-to-tip line a lot, so the
-        // finger's own direction counts more; with the arm out the line to the tip is steadier.
-        let weight = Float(min(max(0.9 - (l - 0.25) * 1.2, 0.3), 0.9))
+        // Tilting along the finger pulls the dot towards the middle of the view, which a hand held
+        // close to the head (a large angle off the middle) can't afford, and its depth is the least
+        // certain part of the pose. So the tilt fades out as the fingertip comes close to the head.
+        let weight = Float(min(max((l - 0.25) * 0.6, 0), 0.3))
         let blended = toTip / l + fingerDirection / d * weight
         let bl = simd_length(blended)
         guard bl > 1e-4 else { return nil }
