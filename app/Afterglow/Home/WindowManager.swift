@@ -64,6 +64,11 @@ final class AppWindow {
     /// Extra room above the pane for the app's own bar (the browser's tabs and address).
     var barGap: Float = 0.015
     static let widths: [Float] = [1.3, 1.8, 2.4, 3.2]
+    /// A window opens this far from the head (owner, 2026-12-06: not close to the eyes), and as
+    /// much wider, so it looks as big as it did at the old 1.4 m. A window moved nearer by hand
+    /// keeps that place.
+    static let openDistance: Float = 2.2
+    static let openScale: Float = 2.2 / 1.4
 
     init(kind: WindowKind, device: MTLDevice, aspect: Float) {
         self.kind = kind
@@ -137,9 +142,10 @@ final class WindowManager {
             return existing
         }
         let w = AppWindow(kind: kind, device: device, aspect: aspect)
-        if let width { w.pane.widthMeters = width }
+        w.pane.widthMeters = (width ?? w.pane.widthMeters) * AppWindow.openScale
         let open = windows.filter { !$0.minimized }
-        w.pane.place(ahead: head, distance: 1.4)
+        w.pane.place(ahead: head, distance: AppWindow.openDistance)
+        w.grabDistance = AppWindow.openDistance
         // A little above the eyes, with the bar over it and what hangs under it both in view: the
         // lenses show about 58 degrees up and down, and 12 cm cut the bar off (owner, 2026-11-08).
         let lift = Self.lift - headroom / 2
@@ -151,7 +157,7 @@ final class WindowManager {
             let position = head.columns.3.xyz
             let f = -head.columns.2.xyz
             let aheadYaw = atan2(f.x, -f.z)
-            let distance: Float = 1.4
+            let distance = AppWindow.openDistance
             let halfArc = { (width: Float, d: Float) -> Float in atan(width / 2 / max(d, 0.3)) }
             let mine = halfArc(w.pane.widthMeters, distance) + 0.06
             func free(_ yaw: Float) -> Bool {
@@ -201,9 +207,12 @@ final class WindowManager {
         let position = head.columns.3.xyz
         let f = -head.columns.2.xyz
         let aheadYaw = atan2(f.x, -f.z)
-        let distance: Float = 1.4
+        // Each window keeps the distance it was opened or grabbed at (not measured from where it is
+        // now: a changed tracker frame is why this runs), so a window the wearer brought close
+        // stays close and the others stay far.
+        let distances = open.map { min(max($0.grabDistance, 0.8), 4) }
         let gap: Float = 0.06
-        let arcs = order.map { atan(open[$0].pane.widthMeters / 2 / distance) }
+        let arcs = order.map { atan(open[$0].pane.widthMeters / 2 / distances[$0]) }
         let total = arcs.reduce(0) { $0 + 2 * $1 } + gap * Float(max(order.count - 1, 0))
         var yaw = aheadYaw - total / 2
         for (k, i) in order.enumerated() {
@@ -211,7 +220,7 @@ final class WindowManager {
             yaw += arcs[k]
             let forward = SIMD3(sin(yaw), 0, -cos(yaw))
             let lift: Float = w.kind == .gameControls ? -0.3 : Self.lift - w.barGap / 2
-            w.pane.centre = position + forward * distance + SIMD3(0, lift, 0)
+            w.pane.centre = position + forward * distances[i] + SIMD3(0, lift, 0)
             w.pane.right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
             w.pane.up = SIMD3(0, 1, 0)
             w.moving = false

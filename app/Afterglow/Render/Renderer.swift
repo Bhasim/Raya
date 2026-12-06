@@ -447,7 +447,7 @@ final class Renderer {
             // A new page window: the smallest size, its page already moved out of the browser.
             guard isNew else { break }
             window.sizeIndex = 0
-            window.pane.widthMeters = AppWindow.widths[0]
+            window.pane.widthMeters = AppWindow.widths[0] * AppWindow.openScale
             window.layoutBar()
             window.placeBar()
         }
@@ -621,7 +621,7 @@ final class Renderer {
     /// The window the pointer is on, else the one nearest where it points.
     private func windowAtPointer(_ windows: WindowManager, origin: SIMD3<Float>, direction: SIMD3<Float>) -> AppWindow? {
         if let looked = windows.visible.first(where: { $0.pane.hit(origin: origin, direction: direction) != nil || $0.titleBar.pane.hit(origin: origin, direction: direction) != nil }) { return looked }
-        let ahead = origin + direction * 1.4
+        let ahead = origin + direction * AppWindow.openDistance
         return windows.visible.min { simd_distance($0.pane.centre, ahead) < simd_distance($1.pane.centre, ahead) }
     }
 
@@ -1491,7 +1491,11 @@ final class Renderer {
         let fingerNeeded = fingerPressableBefore ? (fingerToolbarBefore ? 1.0 : 0.5) : 0.75
         if fingerNow, fingerPressableBefore || fingerPageBefore {
             let at = pointerDirection
-            if let anchor = fingerDwellAnchor, simd_distance(anchor, at) < (fingerDwellFired ? 0.08 : 0.04) {
+            // A hand close to the head swings the ray more for the same shake of the finger (1 cm at
+            // 20 cm is 3 degrees), so the rest that opens something allows more movement there.
+            let tipDistance = max(simd_distance(fingerPointer.tip, headInWorld.columns.3.xyz), 0.1)
+            let tolerance = 0.04 * min(max(0.45 / tipDistance, 1), 2.5)
+            if let anchor = fingerDwellAnchor, simd_distance(anchor, at) < (fingerDwellFired ? 2 * tolerance : tolerance) {
                 if !fingerDwellFired {
                     fingerDwellProgress = Float(min(1, (t2 - fingerDwellStart) / fingerNeeded))
                     if t2 - fingerDwellStart >= fingerNeeded {
