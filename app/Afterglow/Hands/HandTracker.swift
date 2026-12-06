@@ -517,7 +517,9 @@ final class HandTracker: @unchecked Sendable {
             var joints: [SIMD3<Float>] = []
             // A hand close to the camera shakes more in the world (a pixel is a smaller distance
             // but the pose is noisier and edge-on), so its joints are smoothed harder.
-            let near = span > 140
+            // The owner found a close hand follows his own very well with this smoothing and a far one
+            // shook (2026-12-06), so every hand gets it: the flag stays for the day it must differ.
+            let near = true
             slot.near = near
             for (j, world) in rawJoints.enumerated() {
                 slot.jointFilters[j].minCutoff = near ? 0.9 : 2.5
