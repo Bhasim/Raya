@@ -65,9 +65,9 @@ final class Renderer {
     /// The finger laser is aiming this frame: the pointer follows it, and its dot is grey.
     private var fingerNow = false
     private var fingerDotAt: SIMD3<Float>?
-    /// Where the finger's dot is on something that can be pressed, and the dwell on it: half a
-    /// second there opens it, once, until the dot moves away.
-    private var fingerHotAt: SIMD3<Float>?
+    /// Whether the finger's dot is on a button or an icon (not on a page or a picture), and the
+    /// dwell on it: half a second there opens it, once, until the dot moves away.
+    private var fingerPressableNow = false
     private var fingerDwellAnchor: SIMD3<Float>?
     private var fingerDwellStart: Double = 0
     private var fingerDwellFired = false
@@ -732,7 +732,6 @@ final class Renderer {
         if fingerNow {
             // The finger's dot: light grey and see-through, so what is behind it still shows.
             if fingerDotAt == nil { fingerDotAt = p }
-            if hot, fingerHotAt == nil { fingerHotAt = p }
             // The dot swells as the half second passes.
             let grown = size * (1 + 0.7 * fingerDwellProgress)
             overlay.addDot(p, size: grown * 2.1, eye: eye, color: SIMD4(0.03, 0.03, 0.06, 0.22))
@@ -1428,8 +1427,8 @@ final class Renderer {
         // straight ahead, and everything that hovers or selects follows it.
         fingerNow = false
         fingerDotAt = nil
-        let fingerHotBefore = fingerHotAt
-        fingerHotAt = nil
+        let fingerPressableBefore = fingerPressableNow
+        fingerPressableNow = false
         do {
             let ridingEarly = (games?.current as? GridRide)?.riding ?? false
             let free = !(lock?.locked ?? false) && !ridingEarly && !(browser?.isImmersive ?? false) && !(media?.isProjected ?? false)
@@ -1481,8 +1480,9 @@ final class Renderer {
         var select = pinchedHands > pinchedHandsWas
         // The finger laser opens what its dot rests on for half a second.
         fingerDwellProgress = 0
-        if fingerNow, let at = fingerHotBefore {
-            if let anchor = fingerDwellAnchor, simd_distance(anchor, at) < (fingerDwellFired ? 0.05 : 0.03) {
+        if fingerNow, fingerPressableBefore {
+            let at = pointerDirection
+            if let anchor = fingerDwellAnchor, simd_distance(anchor, at) < (fingerDwellFired ? 0.08 : 0.04) {
                 if !fingerDwellFired {
                     fingerDwellProgress = Float(min(1, (t2 - fingerDwellStart) / 0.5))
                     if t2 - fingerDwellStart >= 0.5 {
@@ -2051,6 +2051,17 @@ final class Renderer {
         // where they are looking (there was none in empty space, phone round 12).
         if !reticleThisFrame, !lockedNow, !ridingNow, !(browser?.isImmersive ?? false), !(media?.isProjected ?? false) {
             addReticle(pointerOrigin + pointerDirection * 1.3, hot: false, eye: pointerOrigin)
+        }
+        // Whether the finger's dot rests on a button or an icon of some panel or title bar.
+        if fingerNow {
+            let panels: [ScenePanel?] = [home?.panel, settingsWindow?.panel, music?.panel, toolbar?.panel, toolbar?.tray, toolbar?.menu,
+                                         places?.panel, media?.grid, media?.controls, games?.panel, games?.controlsPanel, games?.summaryPanel,
+                                         chrome?.panel, keyboard?.panel]
+                + (windows?.visible.map { Optional($0.titleBar) } ?? [])
+            fingerPressableNow = panels.contains { panel in
+                guard let panel, panel.hovered != nil else { return false }
+                return panel.pane.hit(origin: pointerOrigin, direction: pointerDirection) != nil
+            }
         }
         // The finger laser's extras: the dotted line from the fingertip to its dot, and the head's own
         // dot (pink as before) wherever the head is looking.
