@@ -227,6 +227,81 @@ enum RayaMatcher {
         return RayaCommand.safeQuery(query).map { .search($0) }
     }
 
+    // MARK: The screen's shape (this fork, owner, 2026-12-07)
+
+    private static let flatWords = ["مسطح", "مسطحه", "مسطحا", "المسطح", "مستوي", "مستويه", "flat", "flach", "eben"]
+    /// "Normal" means flat only beside a word for the screen or the curve.
+    private static let normalWords = ["عادي", "عاديه", "العادي", "طبيعي", "الطبيعي", "normal", "standard", "default"]
+    private static let curveWords = ["منحني", "منحنيه", "منحنيا", "المنحني", "انحناء", "الانحناء", "انحناءه", "انحني", "حني", "احني", "مقوس", "مقوسه", "تقوس", "التقوس", "قوس",
+                                     "curved", "curve", "curvy", "bend", "bent", "gebogen", "krumm", "kurve", "wolbung", "biegen"]
+    private static let lightWords = ["خفيف", "خفيفه", "قليل", "قليلا", "بسيط", "بسيطه", "شوي", "شويه", "شويا", "حبه", "خفيفا",
+                                     "slight", "slightly", "light", "little", "bit", "leicht", "wenig", "etwas"]
+    private static let strongWords = ["قوي", "قويه", "قويا", "بقوه", "كثير", "كتير", "جامد", "زياده", "اكثر", "شديد", "عالي",
+                                      "strong", "strongly", "more", "much", "lot", "stark", "starker", "mehr", "viel"]
+    private static let cinemaWords = ["سينما", "السينما", "سنيما", "السنيما", "سينمائي", "بانوراما", "البانوراما",
+                                      "cinema", "theater", "theatre", "panorama", "kino"]
+    private static let screenWords = ["الشاشه", "شاشه", "العرض", "عرض", "الفيديو", "فيديو", "النافذه", "نافذه", "الشكل", "شكل", "الصوره",
+                                      "screen", "display", "view", "video", "window", "bildschirm", "ansicht", "anzeige", "fenster"]
+    private static let degreeWords = ["درجه", "درجات", "degree", "degrees", "grad"]
+    private static let stopWords = closeWords + offWords + ["الغي", "الغاء", "بدون", "بلا", "بلاش", "اخرج", "اطلع", "طلع", "شيل", "ازل", "stop", "no", "without", "ohne", "beenden"]
+
+    /// A number said in digits (also Arabic-Indic ones) or, from 100 to 160, in words: "مية وعشرين",
+    /// "one hundred twenty", "hundertzwanzig". nil when the sentence holds none.
+    static func spokenNumber(_ words: [String]) -> Int? {
+        let indic: [Character: Character] = ["٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
+                                             "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4", "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9"]
+        for w in words {
+            let ascii = String(w.map { indic[$0] ?? $0 }).trimmingCharacters(in: CharacterSet(charactersIn: "°"))
+            if let n = Int(ascii.filter(\.isNumber)), !ascii.filter(\.isNumber).isEmpty, ascii.filter(\.isNumber).count <= 3 { return n }
+        }
+        let hundreds = Set(["ميه", "مايه", "ميت", "مئه", "ماه", "hundred", "hundert", "einhundert"].map(normalize))
+        let tens: [(String, Int)] = [("عشره", 10), ("عشر", 10), ("عشرين", 20), ("عشرون", 20), ("ثلاثين", 30), ("تلاتين", 30), ("ثلثين", 30), ("ثلاثون", 30),
+                                     ("اربعين", 40), ("اربعون", 40), ("خمسين", 50), ("ستين", 60),
+                                     ("ten", 10), ("twenty", 20), ("thirty", 30), ("forty", 40), ("fifty", 50), ("sixty", 60),
+                                     ("zehn", 10), ("zwanzig", 20), ("dreissig", 30), ("vierzig", 40), ("funfzig", 50), ("sechzig", 60)]
+        func ten(_ w: String) -> Int? {
+            var w = w
+            if w.hasPrefix("و"), w.count > 3 { w = String(w.dropFirst()) }
+            return tens.first { normalize($0.0) == w }?.1
+        }
+        for (i, w) in words.enumerated() {
+            // German runs them together: "hundertzwanzig".
+            if w.hasPrefix("hundert"), w.count > 7, let t = tens.first(where: { "hundert" + $0.0 == w }) { return 100 + t.1 }
+            guard hundreds.contains(w) else { continue }
+            for next in words.dropFirst(i + 1).prefix(2) {
+                if let t = ten(next) { return 100 + t }
+            }
+            return 100
+        }
+        return nil
+    }
+
+    /// A shape for the screen when the sentence asks for one; nil when it is about something else.
+    static func screenShape(_ words: [String]) -> ScreenShapeChoice? {
+        let cinema = has(words, cinemaWords)
+        let curve = has(words, curveWords)
+        let screen = has(words, screenWords)
+        let stop = hasVerb(words, stopWords)
+        let number = spokenNumber(words)
+        // Larger and smaller are the window's size, never its curve.
+        if !cinema && number == nil && (hasVerb(words, largerWords) || hasVerb(words, smallerWords)) { return nil }
+        if cinema && stop && number == nil { return .cinemaOff }
+        if let number, number >= 90, number <= 400,
+           cinema || curve || screen || has(words, degreeWords) || words.count <= 2 {
+            return .cinema(ScreenShape.clampDegrees(number))
+        }
+        if cinema { return .cinema(ScreenShape.defaultCinema) }
+        if has(words, flatWords) { return .flat }
+        if has(words, normalWords) && (screen || curve) { return .flat }
+        if curve && stop { return .flat }
+        if curve || words.count <= 2 {
+            if has(words, lightWords) { return .light }
+            if has(words, strongWords) { return .strong }
+        }
+        if curve { return .light }
+        return nil
+    }
+
     // MARK: Matching
 
     /// A command when the words leave no doubt; nil sends the text to Gemini.
@@ -239,6 +314,8 @@ enum RayaMatcher {
         if let search = searchCommand(words) { return search }
         // ChatGPT's or Gemini's voice conversation: "شغّلي شات جي بي تي", "talk to Gemini".
         if let assistant = assistant(in: n) { return .startAssistant(assistant) }
+        // The screen's shape: "مسطح", "اجعل العرض منحني", "سينما 120", "اقفل السينما".
+        if let shape = screenShape(words) { return .screen(shape) }
         // "Open Google" alone.
         if has(words, googleWords), hasVerb(words, openWords), words.count <= 3, let google = RayaCommand.safeURL("https://www.google.com") { return .openURL(google) }
 

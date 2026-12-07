@@ -112,6 +112,8 @@ enum RayaCommand: Equatable, Sendable {
     case time
     case date
     case weather(String?)
+    /// The shape of the screen in front (this fork): flat, a light or strong curve, or the cinema.
+    case screen(ScreenShapeChoice)
 
     /// The window kinds a command may name. The game controls belong to a running game.
     static let kinds: [WindowKind] = [.browser, .media, .files, .games, .places, .settings, .music, .home]
@@ -210,6 +212,17 @@ enum RayaCommand: Equatable, Sendable {
         case "open_site":
             guard let name = (args["site"] as? String)?.lowercased(), let site = RayaSite(rawValue: name) else { return nil }
             return .openSite(site)
+        case "set_screen_shape":
+            switch (args["shape"] as? String)?.lowercased() {
+            case "flat": return .screen(.flat)
+            case "light": return .screen(.light)
+            case "strong": return .screen(.strong)
+            case "cinema_off": return .screen(.cinemaOff)
+            case "cinema":
+                let degrees = (args["degrees"] as? NSNumber)?.intValue ?? ScreenShape.defaultCinema
+                return .screen(.cinema(ScreenShape.clampDegrees(degrees)))
+            default: return nil
+            }
         case "tell_time": return .time
         case "tell_date": return .date
         case "get_weather":

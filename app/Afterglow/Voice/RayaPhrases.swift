@@ -62,6 +62,14 @@ enum RayaPhrases {
             case .surfaces(let on): return on == false ? "أخفيت الأسطح" : "بدّلت عرض الأسطح"
             case .openSite(let site): return "فتحت " + site.name
             case .startAssistant(let a): return "أشغّل " + a.name
+            case .screen(let c):
+                switch c {
+                case .flat: return "جعلت الشاشة مسطّحة"
+                case .light: return "جعلت الشاشة منحنية قليلًا"
+                case .strong: return "جعلت الشاشة منحنية بقوة"
+                case .cinema(let d): return "وضع السينما \(d) درجة"
+                case .cinemaOff: return "أوقفت وضع السينما"
+                }
             case .time, .date, .weather: return ""
             }
         case .german:
@@ -91,6 +99,14 @@ enum RayaPhrases {
             case .surfaces: return "Oberflächen umgeschaltet"
             case .openSite(let site): return "Ich öffne " + site.name
             case .startAssistant(let a): return "Ich starte " + a.name
+            case .screen(let c):
+                switch c {
+                case .flat: return "Bildschirm flach"
+                case .light: return "Bildschirm leicht gebogen"
+                case .strong: return "Bildschirm stark gebogen"
+                case .cinema(let d): return "Kino mit \(d) Grad"
+                case .cinemaOff: return "Kino aus"
+                }
             case .time, .date, .weather: return ""
             }
         case .english:
@@ -120,6 +136,14 @@ enum RayaPhrases {
             case .surfaces: return "Switched the surfaces"
             case .openSite(let site): return "Opening " + site.name
             case .startAssistant(let a): return "Starting " + a.name
+            case .screen(let c):
+                switch c {
+                case .flat: return "Screen flat"
+                case .light: return "Screen slightly curved"
+                case .strong: return "Screen strongly curved"
+                case .cinema(let d): return "Cinema at \(d) degrees"
+                case .cinemaOff: return "Cinema off"
+                }
             case .time, .date, .weather: return ""
             }
         }

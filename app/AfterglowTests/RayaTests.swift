@@ -1,4 +1,5 @@
 import XCTest
+import simd
 @testable import Afterglow
 
 /// Raya's understanding without a microphone or a network: the wake phrase, the commands matched
@@ -252,10 +253,10 @@ final class RayaTests: XCTestCase {
         let names = Set(declarations.compactMap { $0["name"] as? String })
         XCTAssertEqual(names, ["open_window", "close_window", "minimize_window", "restore_window", "resize_window", "move_window",
                                "recentre", "go_home", "open_url", "search_web", "toggle_passthrough", "toggle_hands", "toggle_surfaces",
-                               "open_site", "tell_time", "tell_date", "get_weather"])
+                               "open_site", "set_screen_shape", "tell_time", "tell_date", "get_weather"])
         // Every declared function is one the validator accepts.
         let args: [String: [String: Any]] = ["open_url": ["url": "https://a.com"], "search_web": ["query": "x"],
-                                             "resize_window": ["kind": "browser", "direction": "larger"], "open_site": ["site": "youtube"]]
+                                             "resize_window": ["kind": "browser", "direction": "larger"], "open_site": ["site": "youtube"], "set_screen_shape": ["shape": "light"]]
         for name in names {
             XCTAssertNotNil(RayaCommand.from(name: name, args: args[name] ?? ["kind": "browser"]), name)
         }
@@ -322,5 +323,88 @@ final class RayaTests: XCTestCase {
         XCTAssertEqual(RayaMatcher.match("اقفلي اليوتيوب"), .close(.browser))
         XCTAssertEqual(RayaMatcher.match("أغلق ال YouTube"), .close(.browser))
         XCTAssertEqual(RayaMatcher.match("افتح ال YouTube"), .openSite(.youtube))
+    }
+
+    // MARK: The screen's shape (this fork)
+
+    func testScreenShapeCommandsInArabic() {
+        XCTAssertEqual(RayaMatcher.match("مسطح"), .screen(.flat))
+        XCTAssertEqual(RayaMatcher.match("اجعل الفيديو مسطح"), .screen(.flat))
+        XCTAssertEqual(RayaMatcher.match("اجعل العرض مسطح"), .screen(.flat))
+        XCTAssertEqual(RayaMatcher.match("رجع الشاشة عادي"), .screen(.flat))
+        XCTAssertEqual(RayaMatcher.match("الغي الانحناء"), .screen(.flat))
+        XCTAssertEqual(RayaMatcher.match("اجعل الشاشة منحنية"), .screen(.light))
+        XCTAssertEqual(RayaMatcher.match("انحناء خفيف"), .screen(.light))
+        XCTAssertEqual(RayaMatcher.match("خفيف"), .screen(.light))
+        XCTAssertEqual(RayaMatcher.match("انحناء قوي"), .screen(.strong))
+        XCTAssertEqual(RayaMatcher.match("خلي العرض منحني بقوة"), .screen(.strong))
+        XCTAssertEqual(RayaMatcher.match("سينما"), .screen(.cinema(120)))
+        XCTAssertEqual(RayaMatcher.match("شغل وضع السينما"), .screen(.cinema(120)))
+        XCTAssertEqual(RayaMatcher.match("سينما 110"), .screen(.cinema(110)))
+        XCTAssertEqual(RayaMatcher.match("110"), .screen(.cinema(110)))
+        XCTAssertEqual(RayaMatcher.match("١٣٠ درجة"), .screen(.cinema(130)))
+        XCTAssertEqual(RayaMatcher.match("اجعل العرض مية واربعين درجة"), .screen(.cinema(140)))
+        XCTAssertEqual(RayaMatcher.match("سينما مية وعشرين"), .screen(.cinema(120)))
+        XCTAssertEqual(RayaMatcher.match("اجعل الفيديو 360"), .screen(.cinema(140)))
+        XCTAssertEqual(RayaMatcher.match("بانوراما"), .screen(.cinema(120)))
+        XCTAssertEqual(RayaMatcher.match("اقفل السينما"), .screen(.cinemaOff))
+        XCTAssertEqual(RayaMatcher.match("اطفي وضع السينما"), .screen(.cinemaOff))
+    }
+
+    func testScreenShapeCommandsInEnglishAndGerman() {
+        XCTAssertEqual(RayaMatcher.match("make the screen flat"), .screen(.flat))
+        XCTAssertEqual(RayaMatcher.match("curved screen"), .screen(.light))
+        XCTAssertEqual(RayaMatcher.match("curve it more"), .screen(.strong))
+        XCTAssertEqual(RayaMatcher.match("cinema one hundred thirty"), .screen(.cinema(130)))
+        XCTAssertEqual(RayaMatcher.match("cinema off"), .screen(.cinemaOff))
+        XCTAssertEqual(RayaMatcher.match("Kino hundertzwanzig Grad"), .screen(.cinema(120)))
+        XCTAssertEqual(RayaMatcher.match("Bildschirm flach"), .screen(.flat))
+    }
+
+    func testOtherCommandsAreNotTakenForTheScreen() {
+        XCTAssertEqual(RayaMatcher.match("افتح الفيديو"), .open(.media))
+        XCTAssertEqual(RayaMatcher.match("كبر الشاشة"), .front(.larger))
+        XCTAssertEqual(RayaMatcher.match("اقفل النافذة"), .front(.close))
+        XCTAssertEqual(RayaMatcher.match("كم الساعة"), .time)
+    }
+
+    func testTheScreenShapeFunctionCallIsValidated() {
+        XCTAssertEqual(RayaCommand.from(name: "set_screen_shape", args: ["shape": "flat"]), .screen(.flat))
+        XCTAssertEqual(RayaCommand.from(name: "set_screen_shape", args: ["shape": "cinema", "degrees": 115]), .screen(.cinema(120)))
+        XCTAssertEqual(RayaCommand.from(name: "set_screen_shape", args: ["shape": "cinema", "degrees": 360]), .screen(.cinema(140)))
+        XCTAssertEqual(RayaCommand.from(name: "set_screen_shape", args: ["shape": "cinema"]), .screen(.cinema(120)))
+        XCTAssertNil(RayaCommand.from(name: "set_screen_shape", args: ["shape": "sphere"]))
+    }
+
+    func testABentPaneIsHitWhereItIsDrawn() {
+        var pane = BrowserWindow()
+        pane.centre = SIMD3(0, 0, -3)
+        pane.widthMeters = 4
+        pane.bend = 1.0 / 3
+        // Straight ahead: the middle of the pane, where it hangs.
+        let ahead = pane.hit(origin: .zero, direction: SIMD3(0, 0, -1))
+        XCTAssertEqual(ahead?.uv.x ?? -1, 0.5, accuracy: 1e-4)
+        XCTAssertEqual(ahead?.point.z ?? 0, -3, accuracy: 1e-4)
+        // Round the head the pane is 3 m away everywhere, and a point drawn is hit at its place.
+        let p = pane.point(u: 0.8, v: 0.3)
+        XCTAssertEqual(simd_length(SIMD3(p.x, 0, p.z)), 3, accuracy: 1e-4)
+        let hit = pane.hit(origin: .zero, direction: simd_normalize(p))
+        XCTAssertEqual(hit?.uv.x ?? -1, 0.8, accuracy: 1e-3)
+        XCTAssertEqual(hit?.uv.y ?? -1, 0.3, accuracy: 1e-3)
+        XCTAssertEqual(pane.surface.count, 32 * 6)
+        pane.bend = 0
+        XCTAssertEqual(pane.surface.count, 6)
+    }
+
+    func testTheCinemaIsClampedAndGivesTheWidthBack() {
+        XCTAssertEqual(ScreenShape.clampDegrees(360), 140)
+        XCTAssertEqual(ScreenShape.clampDegrees(90), 100)
+        XCTAssertEqual(ScreenShape.clampDegrees(124), 120)
+        var shape = ScreenShape()
+        shape.apply(.strong)
+        shape.apply(.cinema(130))
+        XCTAssertEqual(shape.cinemaWidth(distance: 3), 130 * .pi / 180 * 3, accuracy: 1e-4)
+        shape.apply(.cinemaOff)
+        XCTAssertEqual(shape, ScreenShape(curve: 2, cinema: 0))
     }
 }

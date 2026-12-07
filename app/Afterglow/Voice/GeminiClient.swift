@@ -70,7 +70,8 @@ struct GeminiClient: Sendable {
         Window kinds: browser, media (photos and videos), files, games, places (environments), settings, music, home. \
         For WhatsApp, Instagram, YouTube, TikTok or Facebook call open_site. For another website the user names, call open_url \
         with its https address. To find something on the web, call search_web (it searches Google). For the time, the date or the weather, call \
-        tell_time, tell_date or get_weather (with the city when one is named). Several functions may be called for one \
+        tell_time, tell_date or get_weather (with the city when one is named). To change how the screen in front looks \
+        (flat, curved a little or a lot, or a large curved cinema of 100 to 140 degrees, there is no 360), call set_screen_shape. Several functions may be called for one \
         request, in order. If the user asks a general question that no function answers, do not call a function: answer it \
         in \(language.englishName) in at most two short spoken sentences, without lists or markdown.
         """
@@ -107,6 +108,9 @@ struct GeminiClient: Sendable {
             fn("toggle_surfaces", "Show or hide the scanned room surfaces", ["on": onOff]),
             fn("open_site", "Open a social or video site in the browser",
                ["site": ["type": "string", "enum": RayaSite.allCases.map(\.rawValue)]], required: ["site"]),
+            fn("set_screen_shape", "Shape the screen of the window in front: flat (the default), a light or strong curve, or a curved cinema round the user",
+               ["shape": ["type": "string", "enum": ["flat", "light", "strong", "cinema", "cinema_off"]],
+                "degrees": ["type": "integer", "description": "For the cinema: how many degrees it spans, 100 to 140 in steps of 10"]], required: ["shape"]),
             fn("tell_time", "Say the current time"),
             fn("tell_date", "Say today's date"),
             fn("get_weather", "Say the current weather", ["city": ["type": "string", "description": "A city name; leave out for the user's own city"]]),
