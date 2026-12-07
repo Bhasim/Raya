@@ -134,6 +134,13 @@ final class MediaApp {
     /// The viewer's controls out of the way (a select brings them back), and the projection picker.
     private(set) var controlsHidden = false
     private(set) var formatMenu = false
+    /// The screen's shapes in the controls instead of the formats (this fork), the window's shape
+    /// as the renderer gives it, and where a choice goes.
+    private(set) var shapeMenu = false
+    var shape = ScreenShape() {
+        didSet { if shape != oldValue && shapeMenu { layoutControls() } }
+    }
+    var onShape: ((ScreenShapeChoice) -> Void)?
     private(set) var formatIndex = 0
     private(set) var picture: MTLTexture?
     private(set) var eyes: MTLTexture?
@@ -381,6 +388,11 @@ final class MediaApp {
     private func layoutControls() {
         var b: [ScenePanel.Button] = []
         let y: CGFloat = 0.05, h: CGFloat = 0.42
+        if shapeMenu {
+            b += shape.buttons(x0: 0.02, x1: 0.98, y: 0.3, h: 0.4)
+            controls.set(buttons: b, version: "shapemenu|\(shape.curve)|\(shape.cinema)")
+            return
+        }
         if formatMenu {
             // The projections as a grid to pick from, with the current one lit.
             for (i, f) in Self.formats.enumerated() {
@@ -388,7 +400,9 @@ final class MediaApp {
                 b.append(.init(id: "fmt:\(i)", rect: CGRect(x: 0.02 + CGFloat(col) * 0.2, y: 0.04 + CGFloat(row) * 0.32, width: 0.19, height: 0.29), label: f.label, wide: true, style: .pill, accent: i == formatIndex))
             }
             b.append(.init(id: "fmtclose", rect: CGRect(x: 0.84, y: 0.04, width: 0.14, height: 0.29), label: String(localized: "Done"), wide: true, icon: "xmark", style: .pill))
-            controls.set(buttons: b, version: "fmtmenu|\(formatIndex)")
+            b.append(.init(id: "shape", rect: CGRect(x: 0.84, y: 0.36, width: 0.14, height: 0.29), label: "شكل الشاشة", wide: true, icon: "tv", style: .pill,
+                           accent: shape != ScreenShape()))
+            controls.set(buttons: b, version: "fmtmenu|\(formatIndex)|\(shape.curve)|\(shape.cinema)")
             return
         }
         let isVideo = current.map { $0.kind == .video || $0.kind == .video180 || $0.kind == .video360 || $0.kind == .spatialVideo } ?? false
@@ -438,6 +452,8 @@ final class MediaApp {
         case "nextItem": step(1)
         case "format": formatMenu = true; layoutControls()
         case "fmtclose": formatMenu = false; layoutControls()
+        case "shape": shapeMenu = true; formatMenu = false; layoutControls()
+        case "shapeback": shapeMenu = false; layoutControls()
         case "hide": controlsHidden = true; log("[Media] Controls hidden; a select brings them back")
         case "recentre": yaw = 0
         case "yawL": yaw -= .pi / 12
@@ -452,6 +468,7 @@ final class MediaApp {
             else if id.hasPrefix("item:"), let i = Int(id.dropFirst(5)), items.indices.contains(i) { view(items[i]) }
             else if id == "seekbar" { }   // handled by scrub(uv:pinchHeld:select:) with the gaze's place
             else if id.hasPrefix("strip:"), let i = Int(id.dropFirst(6)), items.indices.contains(i) { view(items[i]) }
+            else if let choice = ScreenShape.choice(id: id) { onShape?(choice) }
             else if id.hasPrefix("fmt:"), let i = Int(id.dropFirst(4)), Self.formats.indices.contains(i) {
                 formatIndex = i
                 formatMenu = false
@@ -547,6 +564,7 @@ final class MediaApp {
         player.close()
         controlsHidden = false
         formatMenu = false
+        shapeMenu = false
         picture = nil
         eyes = nil
         current = item

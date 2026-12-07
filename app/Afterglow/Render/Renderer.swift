@@ -525,6 +525,7 @@ final class Renderer {
             guard let w = windows.window(kind) else { return false }
             w.minimized = false
             w.pane.place(ahead: lastHead, distance: 1.4)
+            w.grabDistance = 1.4   // the screen's curve follows where it hangs
             w.pane.centre.y += WindowManager.lift - w.barGap / 2
             w.placeBar()
         case .moveSide(let kind, let left):
@@ -550,6 +551,13 @@ final class Renderer {
             openSite(site)
         case .startAssistant(let assistant):
             return startAssistant(assistant)
+        case .screen(let choice):
+            // The window in front when its screen can be shaped, else the browser's or the media
+            // viewer's, whichever is open.
+            let target = frontWindow().flatMap { ScreenShape.shapeable($0.kind) ? $0 : nil }
+                ?? windows.visible.last { ScreenShape.shapeable($0.kind) }
+            guard let target else { return false }
+            target.setShape(choice)
         case .time, .date, .weather:
             return false   // Raya answers these herself
         }
@@ -1598,6 +1606,8 @@ final class Renderer {
                     if let media {
                         media.grid.pane.centre = w.pane.centre; media.grid.pane.right = w.pane.right; media.grid.pane.up = w.pane.up; media.grid.pane.widthMeters = w.pane.widthMeters
                         media.window = w.pane
+                        media.shape = w.shape
+                        media.onShape = { [weak w] choice in w?.setShape(choice) }
                         // A flat picture can be taller than its window's pane: the bar rises above
                         // it and the controls hang below it, so it never covers them.
                         var shownHeight = w.pane.heightMeters
@@ -1993,7 +2003,7 @@ final class Renderer {
                                      eyeAboveFloor: (source as? ARController)?.room.floorHeight.map { pointerHead.columns.3.y - $0 },
                                      room: (source as? ARController)?.room)
             if !browser.isImmersive {
-                chrome.update(browser: browser)
+                chrome.update(browser: browser, shape: windows?.window(.browser)?.shape ?? ScreenShape())
                 chrome.render(typing: !browser.typed.isEmpty)
                 keyboard.setField(before: browser.keyboardField.before, after: browser.keyboardField.after)
                 keyboard.render()
@@ -2016,6 +2026,7 @@ final class Renderer {
         }
         if let browser { followPageTouch(browser: browser, tracked: tracked, time: t2) }
         var quadBuffer: MTLBuffer?
+        var curvedSlots: [Int: (start: Int, count: Int)] = [:]
         if lockedNow, let t = lock?.panel.texture { toolbarQuads.append((t, 23)) }
         for (texture, slot) in toolbarQuads { quads.append((nil, texture, SIMD4(1, 1, 1, 1), slot)) }
         if !quads.isEmpty {
@@ -2049,7 +2060,19 @@ final class Renderer {
                 if let w = windows?.window(kind), !w.minimized { vertices += w.pane.quad } else { vertices += BrowserWindow().quad }
             }
             vertices += handRing?.panel.pane.quad ?? BrowserWindow().quad       // 33: the hand's ring
-            while quadBuffers.count < 3 { quadBuffers.append(device.makeBuffer(length: 65536, options: .storageModeShared)!) }
+            // Bent screens (this fork): their strips after the fixed slots, drawn in place of the slot.
+            func addCurved(_ slot: Int, _ pane: BrowserWindow?) {
+                guard let pane, pane.usedBend > 0 else { return }
+                let strips = pane.surface
+                curvedSlots[slot] = (vertices.count, strips.count)
+                vertices += strips
+            }
+            addCurved(0, browser?.window)
+            if let media, media.screen == .viewing, !media.isProjected { addCurved(7, media.flatPane()) }
+            for (i, kind) in WindowKind.pageWindows.enumerated() {
+                if let w = windows?.window(kind), !w.minimized { addCurved(31 + i, w.pane) }
+            }
+            while quadBuffers.count < 3 { quadBuffers.append(device.makeBuffer(length: 262144, options: .storageModeShared)!) }
             quadBufferIndex = (quadBufferIndex + 1) % quadBuffers.count
             let buffer = quadBuffers[quadBufferIndex]
             vertices.withUnsafeBytes { buffer.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
@@ -2283,14 +2306,16 @@ final class Renderer {
                     var tint = tint
                     encoder.setFragmentTexture(texture, index: 0)
                     encoder.setFragmentBytes(&tint, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-                    encoder.drawPrimitives(type: .triangle, vertexStart: slot * 6, vertexCount: 6)
+                    let range = curvedSlots[slot] ?? (slot * 6, 6)
+                    encoder.drawPrimitives(type: .triangle, vertexStart: range.start, vertexCount: range.count)
                 }
                 if let media, media.screen == .viewing, !media.isProjected, mediaTextures.picture != nil || mediaTextures.eyes != nil {
                     encoder.setRenderPipelineState(mediaQuadPipeline)
                     encoder.setFragmentBytes(&mediaUniforms, length: MemoryLayout<MediaUniforms>.stride, index: 1)
                     encoder.setFragmentTexture(mediaTextures.picture ?? mediaTextures.eyes, index: 0)
                     encoder.setFragmentTexture(mediaTextures.eyes ?? eyeTexture, index: 1)
-                    encoder.drawPrimitives(type: .triangle, vertexStart: 7 * 6, vertexCount: 6)
+                    let range = curvedSlots[7] ?? (7 * 6, 6)
+                    encoder.drawPrimitives(type: .triangle, vertexStart: range.start, vertexCount: range.count)
                     encoder.setRenderPipelineState(quadPipeline)
                 }
                 for (_, texture, tint, slot) in quads where topSlots.contains(slot) {
@@ -2454,7 +2479,13 @@ extension Renderer {
         case "handsAlways": browser.allowHandsAlways()
         case "handsite": browser.cycleHandAccess()
         case "no": browser.answerPrompt(yes: false)
+        case "shape": chrome?.shapeMenu = true
+        case "shapeback": chrome?.shapeMenu = false
         default:
+            if let choice = ScreenShape.choice(id: id) {
+                windows?.window(.browser)?.setShape(choice)
+                return
+            }
             if id.hasPrefix("tab:"), let i = Int(id.dropFirst(4)) { browser.switchTab(i) }
         }
     }

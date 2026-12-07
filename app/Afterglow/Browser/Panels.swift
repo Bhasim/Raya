@@ -360,7 +360,10 @@ final class ChromePanel {
         panel.pane.widthMeters = 1.25
     }
 
-    func update(browser: Browser) {
+    /// The second row shows the screen's shapes instead of the tabs (this fork).
+    var shapeMenu = false
+
+    func update(browser: Browser, shape: ScreenShape = ScreenShape()) {
         var buttons: [ScenePanel.Button] = []
         let row1: CGFloat = 0.06, row2: CGFloat = 0.53, h: CGFloat = 0.42
         let address = browser.typed.isEmpty ? WebBridge.shorten(browser.current?.url?.absoluteString ?? "") : browser.typed + "▏"
@@ -404,15 +407,21 @@ final class ChromePanel {
             buttons.append(.init(id: "prompt", rect: CGRect(x: 0.01, y: row2, width: 0.66, height: h), label: text, wide: true, icon: "key.fill", style: .pill))
             buttons.append(.init(id: "yes", rect: CGRect(x: 0.68, y: row2, width: 0.15, height: h), label: String(localized: "Yes"), wide: true, style: .pill, accent: true))
             buttons.append(.init(id: "no", rect: CGRect(x: 0.84, y: row2, width: 0.15, height: h), label: String(localized: "No"), wide: true, style: .pill))
+        } else if shapeMenu {
+            buttons += shape.buttons(y: row2, h: h)
         } else {
-            // Four tabs fit before the page-window, close, new and private buttons.
+            // Three tabs fit before the screen-shape, page-window, close, new and private buttons
+            // (four before the screen shapes came, this fork).
             var tx: CGFloat = 0.01
-            for (i, tab) in browser.tabs.prefix(4).enumerated() {
+            for (i, tab) in browser.tabs.prefix(3).enumerated() {
                 let label = String(WebBridge.shorten(tab.url?.absoluteString ?? String(localized: "Start")).prefix(12))
                 buttons.append(.init(id: "tab:\(i)", rect: CGRect(x: tx, y: row2, width: 0.142, height: h), label: label, wide: true,
                                      icon: tab.isPrivate ? "eyeglasses" : nil, style: .pill, accent: i == browser.currentIndex))
                 tx += 0.147
             }
+            let shaped = shape != ScreenShape()
+            buttons.append(.init(id: "shape", rect: CGRect(x: 0.452, y: row2, width: 0.142, height: h), label: "شكل الشاشة", wide: true,
+                                 icon: shape.cinema > 0 ? "film" : "tv", style: .pill, accent: shaped))
             // The tab into a window of its own, beside this one (phone round 12), while one is free.
             if browser.detached.count < WindowKind.pageWindows.count {
                 buttons.append(.init(id: "newwindow", rect: CGRect(x: 0.60, y: row2, width: 0.095, height: h), label: String(localized: "New window"), icon: "macwindow.badge.plus", style: .round))
@@ -423,7 +432,7 @@ final class ChromePanel {
                 buttons.append(.init(id: "close", rect: CGRect(x: 0.80 - 0.1, y: row2, width: 0.095, height: h), label: String(localized: "Close tab"), icon: "xmark", style: .round))
             }
         }
-        panel.set(buttons: buttons, version: "chrome|\(address)|\(browser.tabs.count)|\(browser.detached.count)|\(browser.currentIndex)|\(browser.prompt.map { "\($0)" } ?? "")|\(browser.handAccessHere.rawValue)|\(browser.placing)|\(browser.isBookmarked())|\(Int(progress * 20))")
+        panel.set(buttons: buttons, version: "chrome|\(address)|\(browser.tabs.count)|\(browser.detached.count)|\(browser.currentIndex)|\(browser.prompt.map { "\($0)" } ?? "")|\(browser.handAccessHere.rawValue)|\(browser.placing)|\(browser.isBookmarked())|\(Int(progress * 20))|\(shapeMenu)|\(shape.curve)|\(shape.cinema)")
         lastAddress = address
     }
 

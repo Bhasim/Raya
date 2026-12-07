@@ -63,6 +63,28 @@ final class AppWindow {
     var sizeIndex = 1
     /// Extra room above the pane for the app's own bar (the browser's tabs and address).
     var barGap: Float = 0.015
+    /// The screen's shape (this fork): flat unless the wearer chooses a curve or the cinema.
+    private(set) var shape = ScreenShape()
+    /// The width the window had before the cinema widened it, given back when it ends.
+    private var widthBeforeCinema: Float?
+
+    func setShape(_ choice: ScreenShapeChoice) {
+        let wasCinema = shape.cinema > 0
+        shape.apply(choice)
+        if !wasCinema && shape.cinema > 0 { widthBeforeCinema = pane.widthMeters }
+        if wasCinema && shape.cinema == 0 {
+            pane.widthMeters = widthBeforeCinema ?? Self.widths[sizeIndex]
+            widthBeforeCinema = nil
+        }
+        applyShape()
+        log("[Windows] \(kind.rawValue) screen: curve \(shape.curve), cinema \(shape.cinema)")
+    }
+
+    /// The pane bent for its shape at the distance it hangs, and widened for the cinema.
+    func applyShape() {
+        if shape.cinema > 0 { pane.widthMeters = shape.cinemaWidth(distance: grabDistance) }
+        pane.bend = shape.bend(distance: grabDistance)
+    }
     static let widths: [Float] = [1.3, 1.8, 2.4, 3.2]
     /// A window opens this far from the head, at its usual size, so it looks small (owner,
     /// 2026-12-06: enlarged it filled the view). A window moved nearer by hand keeps that place.
@@ -254,6 +276,7 @@ final class WindowManager {
         switch id {
         case "close": close(w.kind)
         case "minimize": w.minimized = true
+        case "larger" where w.shape.cinema > 0: break   // the cinema's degrees set its size
         case "larger": w.sizeIndex = (w.sizeIndex + 1) % AppWindow.widths.count; w.pane.widthMeters = AppWindow.widths[w.sizeIndex]
         case "move": w.moving.toggle()
         default: break
@@ -270,6 +293,7 @@ final class WindowManager {
         var consumed = false
         var hovered: AppWindow?
         for w in visible {
+            w.applyShape()
             w.placeBar()
             if !w.barHidden, let hit = w.titleBar.pane.hit(origin: origin, direction: forward) {
                 _ = w.titleBar.hover(hit.uv)
