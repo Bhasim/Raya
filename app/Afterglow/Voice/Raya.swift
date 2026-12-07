@@ -689,6 +689,7 @@ extension RayaCommand {
         case .front(let action): "front \(action)"
         case .startAssistant(let a): "assistant \(a.rawValue)"
         case .screen(let choice): "screen \(choice)"
+        case .fullscreen(let on): "fullscreen \(on.map { $0 ? "on" : "off" } ?? "toggle")"
         case .recentre: "recentre"
         case .goHome: "home"
         case .openURL: "open a page"

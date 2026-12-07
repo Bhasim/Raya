@@ -114,6 +114,8 @@ enum RayaCommand: Equatable, Sendable {
     case weather(String?)
     /// The shape of the screen in front (this fork): flat, a light or strong curve, or the cinema.
     case screen(ScreenShapeChoice)
+    /// The page's video over the whole window, or back; nil toggles.
+    case fullscreen(Bool?)
 
     /// The window kinds a command may name. The game controls belong to a running game.
     static let kinds: [WindowKind] = [.browser, .media, .files, .games, .places, .settings, .music, .home]
@@ -223,6 +225,7 @@ enum RayaCommand: Equatable, Sendable {
                 return .screen(.cinema(ScreenShape.clampDegrees(degrees)))
             default: return nil
             }
+        case "set_fullscreen": return optionalBool(args["on"]).map { .fullscreen($0) }
         case "tell_time": return .time
         case "tell_date": return .date
         case "get_weather":

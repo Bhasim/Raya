@@ -558,6 +558,12 @@ final class Renderer {
                 ?? windows.visible.last { ScreenShape.shapeable($0.kind) }
             guard let target else { return false }
             target.setShape(choice)
+        case .fullscreen(let on):
+            // The video of the page looked at (a page window's, else the browser's).
+            let looked = frontWindow()?.kind
+            let page = looked.flatMap { WindowKind.pageWindows.contains($0) ? $0 : nil }
+            guard let browser, windows.window(.browser) != nil || page != nil else { return false }
+            return browser.setFullscreen(on, window: page)
         case .time, .date, .weather:
             return false   // Raya answers these herself
         }
@@ -2479,6 +2485,7 @@ extension Renderer {
         case "handsAlways": browser.allowHandsAlways()
         case "handsite": browser.cycleHandAccess()
         case "no": browser.answerPrompt(yes: false)
+        case "fullscreen": browser.setFullscreen(nil)
         case "shape": chrome?.shapeMenu = true
         case "shapeback": chrome?.shapeMenu = false
         default:

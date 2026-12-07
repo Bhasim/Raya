@@ -425,6 +425,24 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
     }
     func toggleKeyboard() { keyboardShown.toggle() }
 
+    /// The tabs whose video fills their window, by the helper script's report.
+    private var fullscreenTabs: Set<ObjectIdentifier> = []
+
+    /// Whether the current tab's video fills the window.
+    var fullscreenHere: Bool { current.map { fullscreenTabs.contains(ObjectIdentifier($0)) } ?? false }
+
+    /// The video of a tab (the current one, or a page window's) fills its window, or gives it back;
+    /// nil toggles. False when the tab has no page.
+    @discardableResult
+    func setFullscreen(_ on: Bool?, window kind: WindowKind? = nil) -> Bool {
+        guard let tab = kind.flatMap({ detached[$0] }) ?? current else { return false }
+        let argument = on.map { $0 ? "true" : "false" } ?? ""
+        tab.webView.evaluateJavaScript("window.__afterglowFullscreen ? window.__afterglowFullscreen.toggle(\(argument)) : null") { result, error in
+            log("[WebXR] Full screen asked: \(result.map { "\($0)" } ?? error?.localizedDescription ?? "no helper")")
+        }
+        return true
+    }
+
     func clearHistory() {
         state.history.removeAll()
         persist()
@@ -816,6 +834,11 @@ final class Browser: NSObject, WKScriptMessageHandler, ObservableObject {
                 log(String(format: "[WebXR] The session averaged %.1f frames a second", fps))
             }
             sessionEnded(why: (body["why"] as? String).map { String($0.prefix(120)) } ?? "the page ended it")
+        case "fullscreen":
+            // A page's player fills its window (the helper script's full-screen): which tabs, for the bar's button.
+            guard let tab else { return }
+            if body["on"] as? Bool == true { fullscreenTabs.insert(ObjectIdentifier(tab)) } else { fullscreenTabs.remove(ObjectIdentifier(tab)) }
+            log("[WebXR] page\(mark) full screen \(body["on"] as? Bool == true ? "on" : "off")")
         case "startpage": sendLists()
         case "console":
             let level = body["level"] as? String ?? "log"

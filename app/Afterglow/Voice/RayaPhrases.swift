@@ -70,6 +70,7 @@ enum RayaPhrases {
                 case .cinema(let d): return "وضع السينما \(d) درجة"
                 case .cinemaOff: return "أوقفت وضع السينما"
                 }
+            case .fullscreen(let on): return on == false ? "رجّعت الشاشة" : "ملأت الشاشة"
             case .time, .date, .weather: return ""
             }
         case .german:
@@ -107,6 +108,7 @@ enum RayaPhrases {
                 case .cinema(let d): return "Kino mit \(d) Grad"
                 case .cinemaOff: return "Kino aus"
                 }
+            case .fullscreen(let on): return on == false ? "Vollbild aus" : "Vollbild"
             case .time, .date, .weather: return ""
             }
         case .english:
@@ -144,6 +146,7 @@ enum RayaPhrases {
                 case .cinema(let d): return "Cinema at \(d) degrees"
                 case .cinemaOff: return "Cinema off"
                 }
+            case .fullscreen(let on): return on == false ? "Full screen off" : "Full screen"
             case .time, .date, .weather: return ""
             }
         }

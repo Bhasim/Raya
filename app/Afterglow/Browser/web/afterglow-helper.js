@@ -86,13 +86,8 @@
       var play = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function () { inline(this); return play.apply(this, arguments); };
     } catch (e) { /* no media */ }
-    try {
-      if (HTMLVideoElement.prototype.webkitEnterFullscreen) {
-        HTMLVideoElement.prototype.webkitEnterFullscreen = function () {
-          post({ event: 'console', level: 'log', text: '[Afterglow] video asked for the native player: refused' });
-        };
-      }
-    } catch (e) { /* no video */ }
+    // (The native player is still refused: the page's own full-screen is taken by the fill-the-window
+    // code below, which keeps the video inside the headset's window.)
     try {
       new MutationObserver(function (ms) {
         for (var i = 0; i < ms.length; i++) {
@@ -102,9 +97,143 @@
       }).observe(document.documentElement, { childList: true, subtree: true });
     } catch (e) { /* no observer */ }
     document.addEventListener('webkitbeginfullscreen', function () {
+      if (window.__afterglowFullscreen && window.__afterglowFullscreen.active) return;
       post({ event: 'console', level: 'warn', text: '[Afterglow] a video went to the native player anyway' });
     }, true);
     sweep(document);
+  })();
+
+  // Full screen inside the window (this fork, owner, 2026-12-07). An iPhone has no element
+  // full-screen and its video player would leave the headset's scene, so a page's full-screen
+  // (YouTube's button, or the bar's) makes the player fill the window instead: the player's box
+  // fixed over the whole page, its ancestors freed of anything that would pin it (transforms),
+  // the page behind kept where it was. The same call again, or the page's exit, gives it back.
+  (function () {
+    var fs = null;
+    function style() {
+      if (document.getElementById('afterglow-fs-style')) return;
+      var st = document.createElement('style');
+      st.id = 'afterglow-fs-style';
+      st.textContent =
+        'html.afterglow-fs, html.afterglow-fs body { overflow: hidden !important; }' +
+        '.afterglow-fs-el { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;' +
+        ' width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; margin: 0 !important;' +
+        ' z-index: 2147483647 !important; background: #000 !important; transform: none !important; }' +
+        '.afterglow-fs-anc { transform: none !important; filter: none !important; perspective: none !important; contain: none !important;' +
+        ' will-change: auto !important; clip-path: none !important; overflow: visible !important; }';
+      (document.head || document.documentElement).appendChild(st);
+    }
+    function playerOf(v) {
+      var p = null;
+      try { p = v.closest('#movie_player, .html5-video-player, .video-player, .vjs-player, .plyr, [class*="player"]'); } catch (e) { p = null; }
+      return p && p.contains(v) ? p : v;
+    }
+    // The video the wearer means: the playing one, else the largest on the page.
+    function pickVideo() {
+      var vs = document.querySelectorAll('video'), best = null, bestScore = 0;
+      for (var i = 0; i < vs.length; i++) {
+        var r = vs[i].getBoundingClientRect(), area = r.width * r.height;
+        if (area < 1) continue;
+        var score = area * (vs[i].paused ? 1 : 4);
+        if (score > bestScore) { best = vs[i]; bestScore = score; }
+      }
+      return best;
+    }
+    function fire(target, name, bubbles) {
+      try { target.dispatchEvent(new Event(name, { bubbles: !!bubbles })); } catch (e) { /* no events */ }
+    }
+    function enter(el, video) {
+      if (fs) { if (fs.el === el) return; exit(); }
+      style();
+      fs = { el: el, video: video || null, x: window.scrollX, y: window.scrollY, anc: [] };
+      document.documentElement.classList.add('afterglow-fs');
+      el.classList.add('afterglow-fs-el');
+      for (var a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+        a.classList.add('afterglow-fs-anc');
+        fs.anc.push(a);
+      }
+      api.active = true;
+      fire(el, 'fullscreenchange', true);
+      fire(document, 'fullscreenchange');
+      fire(el, 'webkitfullscreenchange', true);
+      fire(document, 'webkitfullscreenchange');
+      if (fs.video) fire(fs.video, 'webkitbeginfullscreen');
+      setTimeout(function () { fire(window, 'resize'); }, 0);
+      setTimeout(function () { fire(window, 'resize'); }, 350);
+      post({ event: 'fullscreen', on: true });
+      post({ event: 'console', level: 'log', text: '[Afterglow] full screen in the window: ' + (el.id || el.className || el.tagName).toString().slice(0, 60) });
+    }
+    function exit() {
+      if (!fs) return;
+      var state = fs;
+      fs = null;
+      api.active = false;
+      state.el.classList.remove('afterglow-fs-el');
+      for (var i = 0; i < state.anc.length; i++) state.anc[i].classList.remove('afterglow-fs-anc');
+      document.documentElement.classList.remove('afterglow-fs');
+      try { window.scrollTo(state.x, state.y); } catch (e) { /* no scroll */ }
+      fire(state.el, 'fullscreenchange', true);
+      fire(document, 'fullscreenchange');
+      fire(state.el, 'webkitfullscreenchange', true);
+      fire(document, 'webkitfullscreenchange');
+      if (state.video) fire(state.video, 'webkitendfullscreen');
+      setTimeout(function () { fire(window, 'resize'); }, 0);
+      setTimeout(function () { fire(window, 'resize'); }, 350);
+      post({ event: 'fullscreen', on: false });
+    }
+    var api = {
+      active: false,
+      // on: true fills, false gives back, nothing toggles. Returns whether the window is filled.
+      toggle: function (on) {
+        if (fs && !document.documentElement.contains(fs.el)) { fs = null; api.active = false; }
+        var want = on === undefined || on === null ? !fs : !!on;
+        if (!want) { exit(); return false; }
+        if (fs) return true;
+        var v = pickVideo();
+        if (!v) { post({ event: 'console', level: 'log', text: '[Afterglow] full screen: no video on this page' }); return false; }
+        enter(playerOf(v), v);
+        return true;
+      }
+    };
+    window.__afterglowFullscreen = api;
+    // What a page may ask for: the standard calls, the prefixed ones, and a video's own.
+    function define(obj, name, getter) {
+      try { Object.defineProperty(obj, name, { configurable: true, get: getter }); } catch (e) { /* locked */ }
+    }
+    function request() {
+      var el = this, v = el.tagName === 'VIDEO' ? el : (el.querySelector ? el.querySelector('video') : null);
+      enter(el.tagName === 'VIDEO' ? playerOf(el) : el, v);
+      return Promise.resolve();
+    }
+    function leave() { exit(); return Promise.resolve(); }
+    try {
+      Element.prototype.requestFullscreen = request;
+      Element.prototype.webkitRequestFullscreen = request;
+      Element.prototype.webkitRequestFullScreen = request;
+      document.exitFullscreen = leave;
+      document.webkitExitFullscreen = leave;
+      document.webkitCancelFullScreen = leave;
+      define(document, 'fullscreenEnabled', function () { return true; });
+      define(document, 'webkitFullscreenEnabled', function () { return true; });
+      define(document, 'fullscreenElement', function () { return fs ? fs.el : null; });
+      define(document, 'webkitFullscreenElement', function () { return fs ? fs.el : null; });
+      define(document, 'webkitCurrentFullScreenElement', function () { return fs ? fs.el : null; });
+      define(document, 'webkitIsFullScreen', function () { return !!fs; });
+      define(document, 'fullscreen', function () { return !!fs; });
+    } catch (e) { /* no document */ }
+    try {
+      var vp = HTMLVideoElement.prototype;
+      vp.webkitEnterFullscreen = function () { enter(playerOf(this), this); };
+      vp.webkitEnterFullScreen = vp.webkitEnterFullscreen;
+      vp.webkitExitFullscreen = function () { exit(); };
+      vp.webkitExitFullScreen = vp.webkitExitFullscreen;
+      define(vp, 'webkitDisplayingFullscreen', function () { return !!fs && fs.video === this; });
+      define(vp, 'webkitSupportsFullscreen', function () { return true; });
+    } catch (e) { /* no video */ }
+    // A page that moves on (YouTube's next video does it without a load) or goes away is not
+    // left filled.
+    document.addEventListener('yt-navigate-finish', function () { if (fs && !document.documentElement.contains(fs.el)) exit(); });
+    window.addEventListener('pagehide', function () { if (fs) { fs = null; api.active = false; post({ event: 'fullscreen', on: false }); } });
   })();
 
   // TikTok puts up its "open the app" popup (smart-kap-popup) after the first swipe and leaves it

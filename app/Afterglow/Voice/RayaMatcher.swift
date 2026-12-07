@@ -302,6 +302,27 @@ enum RayaMatcher {
         return nil
     }
 
+    // MARK: Full screen (this fork, owner, 2026-12-07)
+
+    private static let fullscreenWords = ["ملء", "ملا", "املا", "املي", "املاها", "املاه", "ملاها", "فلسكرين", "فولسكرين", "fullscreen", "vollbild", "vollbildmodus"]
+    private static let fullWords = ["full", "فل", "فول", "voll"]
+    private static let screenWord2 = ["screen", "سكرين", "سكرن", "schirm", "bildschirm"]
+    private static let wholeWords = ["كامل", "كامله", "كاملا", "كلها", "كله", "بالكامل", "complete", "whole", "entire", "ganz", "ganze"]
+    private static let leaveWords = ["اخرج", "اخرجي", "اطلع", "طلع", "الغي", "الغاء", "ارجع", "رجع", "رجعي", "رجعها", "صغر", "صغري", "وقف", "وقفي", "بدون",
+                                     "exit", "leave", "stop", "off", "cancel", "back", "normal", "restore", "shrink", "verlasse", "verlassen", "beenden", "aus", "zuruck"]
+
+    /// "املا الشاشة", "ملء الشاشة", "full screen", "Vollbild" are true; with a word to leave, false;
+    /// nil when the sentence asks for no full screen.
+    static func fullscreenIntent(_ words: [String]) -> Bool? {
+        guard words.count <= 8 else { return nil }
+        var asked = has(words, fullscreenWords)
+        // "full screen" as two words, and "the whole screen".
+        for i in words.indices.dropLast() where has([words[i]], fullWords) && has([words[i + 1]], screenWord2) { asked = true }
+        if !asked, has(words, wholeWords), has(words, screenWords) { asked = true }
+        guard asked else { return nil }
+        return hasVerb(words, leaveWords) || has(words, leaveWords) ? false : true
+    }
+
     // MARK: Matching
 
     /// A command when the words leave no doubt; nil sends the text to Gemini.
@@ -314,6 +335,8 @@ enum RayaMatcher {
         if let search = searchCommand(words) { return search }
         // ChatGPT's or Gemini's voice conversation: "شغّلي شات جي بي تي", "talk to Gemini".
         if let assistant = assistant(in: n) { return .startAssistant(assistant) }
+        // The page's video over the whole window: "املا الشاشة", "ملء الشاشة", "full screen".
+        if let on = fullscreenIntent(words) { return .fullscreen(on) }
         // The screen's shape: "مسطح", "اجعل العرض منحني", "سينما 120", "اقفل السينما".
         if let shape = screenShape(words) { return .screen(shape) }
         // "Open Google" alone.

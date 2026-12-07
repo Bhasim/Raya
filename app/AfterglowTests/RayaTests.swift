@@ -253,10 +253,10 @@ final class RayaTests: XCTestCase {
         let names = Set(declarations.compactMap { $0["name"] as? String })
         XCTAssertEqual(names, ["open_window", "close_window", "minimize_window", "restore_window", "resize_window", "move_window",
                                "recentre", "go_home", "open_url", "search_web", "toggle_passthrough", "toggle_hands", "toggle_surfaces",
-                               "open_site", "set_screen_shape", "tell_time", "tell_date", "get_weather"])
+                               "open_site", "set_screen_shape", "set_fullscreen", "tell_time", "tell_date", "get_weather"])
         // Every declared function is one the validator accepts.
         let args: [String: [String: Any]] = ["open_url": ["url": "https://a.com"], "search_web": ["query": "x"],
-                                             "resize_window": ["kind": "browser", "direction": "larger"], "open_site": ["site": "youtube"], "set_screen_shape": ["shape": "light"]]
+                                             "resize_window": ["kind": "browser", "direction": "larger"], "open_site": ["site": "youtube"], "set_screen_shape": ["shape": "light"], "set_fullscreen": ["on": true]]
         for name in names {
             XCTAssertNotNil(RayaCommand.from(name: name, args: args[name] ?? ["kind": "browser"]), name)
         }
@@ -359,6 +359,24 @@ final class RayaTests: XCTestCase {
         XCTAssertEqual(RayaMatcher.match("cinema off"), .screen(.cinemaOff))
         XCTAssertEqual(RayaMatcher.match("Kino hundertzwanzig Grad"), .screen(.cinema(120)))
         XCTAssertEqual(RayaMatcher.match("Bildschirm flach"), .screen(.flat))
+    }
+
+    func testFullScreenCommands() {
+        XCTAssertEqual(RayaMatcher.match("ملء الشاشة"), .fullscreen(true))
+        XCTAssertEqual(RayaMatcher.match("املا الشاشة"), .fullscreen(true))
+        XCTAssertEqual(RayaMatcher.match("اجعل الفيديو ملء الشاشة"), .fullscreen(true))
+        XCTAssertEqual(RayaMatcher.match("خلي الشاشة كاملة"), .fullscreen(true))
+        XCTAssertEqual(RayaMatcher.match("full screen"), .fullscreen(true))
+        XCTAssertEqual(RayaMatcher.match("make it fullscreen"), .fullscreen(true))
+        XCTAssertEqual(RayaMatcher.match("Vollbild"), .fullscreen(true))
+        XCTAssertEqual(RayaMatcher.match("اخرج من ملء الشاشة"), .fullscreen(false))
+        XCTAssertEqual(RayaMatcher.match("الغي ملء الشاشة"), .fullscreen(false))
+        XCTAssertEqual(RayaMatcher.match("ارجع من ملء الشاشة"), .fullscreen(false))
+        XCTAssertEqual(RayaMatcher.match("exit full screen"), .fullscreen(false))
+        XCTAssertEqual(RayaMatcher.match("Vollbild beenden"), .fullscreen(false))
+        XCTAssertEqual(RayaCommand.from(name: "set_fullscreen", args: ["on": false]), .fullscreen(false))
+        XCTAssertEqual(RayaCommand.from(name: "set_fullscreen", args: [:]), .fullscreen(nil))
+        XCTAssertNil(RayaCommand.from(name: "set_fullscreen", args: ["on": "yes"]))
     }
 
     func testOtherCommandsAreNotTakenForTheScreen() {

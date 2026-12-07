@@ -410,29 +410,34 @@ final class ChromePanel {
         } else if shapeMenu {
             buttons += shape.buttons(y: row2, h: h)
         } else {
-            // Three tabs fit before the screen-shape, page-window, close, new and private buttons
-            // (four before the screen shapes came, this fork).
+            // Three tabs, the screen's shape, then five round buttons in fixed places: the tab into a
+            // window of its own, full screen, close, new and private (this fork's additions
+            // narrowed the old row; the tabs beyond three are reached from the start page).
             var tx: CGFloat = 0.01
             for (i, tab) in browser.tabs.prefix(3).enumerated() {
-                let label = String(WebBridge.shorten(tab.url?.absoluteString ?? String(localized: "Start")).prefix(12))
-                buttons.append(.init(id: "tab:\(i)", rect: CGRect(x: tx, y: row2, width: 0.142, height: h), label: label, wide: true,
+                let label = String(WebBridge.shorten(tab.url?.absoluteString ?? String(localized: "Start")).prefix(10))
+                buttons.append(.init(id: "tab:\(i)", rect: CGRect(x: tx, y: row2, width: 0.125, height: h), label: label, wide: true,
                                      icon: tab.isPrivate ? "eyeglasses" : nil, style: .pill, accent: i == browser.currentIndex))
-                tx += 0.147
+                tx += 0.13
             }
             let shaped = shape != ScreenShape()
-            buttons.append(.init(id: "shape", rect: CGRect(x: 0.452, y: row2, width: 0.142, height: h), label: "شكل الشاشة", wide: true,
+            buttons.append(.init(id: "shape", rect: CGRect(x: 0.405, y: row2, width: 0.13, height: h), label: "شكل الشاشة", wide: true,
                                  icon: shape.cinema > 0 ? "film" : "tv", style: .pill, accent: shaped))
+            func slot(_ i: Int) -> CGRect { CGRect(x: 0.545 + CGFloat(i) * 0.0875, y: row2, width: 0.08, height: h) }
             // The tab into a window of its own, beside this one (phone round 12), while one is free.
             if browser.detached.count < WindowKind.pageWindows.count {
-                buttons.append(.init(id: "newwindow", rect: CGRect(x: 0.60, y: row2, width: 0.095, height: h), label: String(localized: "New window"), icon: "macwindow.badge.plus", style: .round))
+                buttons.append(.init(id: "newwindow", rect: slot(0), label: String(localized: "New window"), icon: "macwindow.badge.plus", style: .round))
             }
-            buttons.append(.init(id: "new", rect: CGRect(x: 0.80, y: row2, width: 0.095, height: h), label: String(localized: "New tab"), icon: "plus", style: .round))
-            buttons.append(.init(id: "private", rect: CGRect(x: 0.90, y: row2, width: 0.095, height: h), label: String(localized: "Private tab"), icon: "eyeglasses", style: .round))
+            // The page's video over the whole window, and back (this fork, owner, 2026-12-07).
+            buttons.append(.init(id: "fullscreen", rect: slot(1), label: "ملء الشاشة", icon: browser.fullscreenHere ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                 style: .round, accent: browser.fullscreenHere))
             if browser.tabs.count > 1 {
-                buttons.append(.init(id: "close", rect: CGRect(x: 0.80 - 0.1, y: row2, width: 0.095, height: h), label: String(localized: "Close tab"), icon: "xmark", style: .round))
+                buttons.append(.init(id: "close", rect: slot(2), label: String(localized: "Close tab"), icon: "xmark", style: .round))
             }
+            buttons.append(.init(id: "new", rect: slot(3), label: String(localized: "New tab"), icon: "plus", style: .round))
+            buttons.append(.init(id: "private", rect: slot(4), label: String(localized: "Private tab"), icon: "eyeglasses", style: .round))
         }
-        panel.set(buttons: buttons, version: "chrome|\(address)|\(browser.tabs.count)|\(browser.detached.count)|\(browser.currentIndex)|\(browser.prompt.map { "\($0)" } ?? "")|\(browser.handAccessHere.rawValue)|\(browser.placing)|\(browser.isBookmarked())|\(Int(progress * 20))|\(shapeMenu)|\(shape.curve)|\(shape.cinema)")
+        panel.set(buttons: buttons, version: "chrome|\(address)|\(browser.tabs.count)|\(browser.detached.count)|\(browser.currentIndex)|\(browser.prompt.map { "\($0)" } ?? "")|\(browser.handAccessHere.rawValue)|\(browser.placing)|\(browser.isBookmarked())|\(Int(progress * 20))|\(shapeMenu)|\(shape.curve)|\(shape.cinema)|\(browser.fullscreenHere)")
         lastAddress = address
     }
 
