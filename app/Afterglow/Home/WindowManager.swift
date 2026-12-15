@@ -57,6 +57,10 @@ final class AppWindow {
     var customTitle: String? {
         didSet { if customTitle != oldValue { layoutBar() } }
     }
+    /// While the hand pushes or pulls the window: its distance, shown on the bar instead of the name.
+    var depthNote: String? {
+        didSet { if depthNote != oldValue { layoutBar() } }
+    }
     /// The bar hidden with the app's own controls (the media viewer's hide), out of the gaze too.
     var barHidden = false
     var grabDistance: Float = 1.3
@@ -68,10 +72,21 @@ final class AppWindow {
     /// The width the window had before the cinema widened it, given back when it ends.
     private var widthBeforeCinema: Float?
 
+    /// The cinema's span round the head in radians: from its degrees, then from any resize by
+    /// hand, so it keeps its look when pushed further or pulled nearer (owner, 2026-12-15).
+    private var cinemaAngle: Float = 0
+    /// The width the shape last set, to tell a resize by hand from its own.
+    private var shapedWidth: Float?
+
     func setShape(_ choice: ScreenShapeChoice) {
         let wasCinema = shape.cinema > 0
+        let degreesBefore = shape.cinema
         shape.apply(choice)
         if !wasCinema && shape.cinema > 0 { widthBeforeCinema = pane.widthMeters }
+        if shape.cinema > 0 && shape.cinema != degreesBefore {
+            cinemaAngle = Float(shape.cinema) * .pi / 180
+            shapedWidth = nil
+        }
         if wasCinema && shape.cinema == 0 {
             pane.widthMeters = widthBeforeCinema ?? Self.widths[sizeIndex]
             widthBeforeCinema = nil
@@ -82,8 +97,32 @@ final class AppWindow {
 
     /// The pane bent for its shape at the distance it hangs, and widened for the cinema.
     func applyShape() {
-        if shape.cinema > 0 { pane.widthMeters = shape.cinemaWidth(distance: grabDistance) }
+        if shape.cinema > 0 {
+            let r = max(grabDistance, 0.8)
+            // A resize by hand, the size button or Raya since the last frame: the new span is kept.
+            if let shaped = shapedWidth, abs(pane.widthMeters - shaped) > 1e-4 {
+                cinemaAngle = min(max(pane.widthMeters / r, Self.cinemaAngles.lowerBound), Self.cinemaAngles.upperBound)
+            }
+            if cinemaAngle <= 0 { cinemaAngle = Float(shape.cinema) * .pi / 180 }
+            pane.widthMeters = cinemaAngle * r
+            shapedWidth = pane.widthMeters
+        } else {
+            shapedWidth = nil
+        }
         pane.bend = shape.bend(distance: grabDistance)
+    }
+
+    /// How far a cinema may be resized by hand: 40 to 200 degrees round the head.
+    static let cinemaAngles: ClosedRange<Float> = (40 * .pi / 180)...(200 * .pi / 180)
+
+    /// The size button or Raya in the cinema: 20 degrees more or less, within its range.
+    func stepCinema(larger: Bool) {
+        let step: Float = 20 * .pi / 180
+        var angle = cinemaAngle + (larger ? step : -step)
+        if angle > Self.cinemaAngles.upperBound + 1e-3 { angle = Float(ScreenShape.cinemaDegrees.first!) * .pi / 180 }
+        angle = min(max(angle, Self.cinemaAngles.lowerBound), Self.cinemaAngles.upperBound)
+        pane.widthMeters = angle * max(grabDistance, 0.8)
+        log("[Windows] \(kind.rawValue) cinema \(Int((angle * 180 / .pi).rounded())) degrees")
     }
     static let widths: [Float] = [1.3, 1.8, 2.4, 3.2]
     /// A window opens this far from the head, at its usual size, so it looks small (owner,
@@ -105,9 +144,9 @@ final class AppWindow {
         b.append(.init(id: "close", rect: CGRect(x: 0.02, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Close"), icon: "xmark", style: .round, light: 1))
         b.append(.init(id: "minimize", rect: CGRect(x: 0.105, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Minimize"), icon: "minus", style: .round, light: 2))
         b.append(.init(id: "larger", rect: CGRect(x: 0.19, y: 0.03, width: 0.08, height: 0.70), label: String(localized: "Size"), icon: "arrow.up.left.and.arrow.down.right", style: .round, light: 3))
-        b.append(.init(id: "title", rect: CGRect(x: 0.29, y: 0.03, width: 0.58, height: 0.72), label: customTitle ?? kind.title, wide: true, icon: "line.3.horizontal", style: .pill, accent: moving))
+        b.append(.init(id: "title", rect: CGRect(x: 0.29, y: 0.03, width: 0.58, height: 0.72), label: depthNote ?? customTitle ?? kind.title, wide: true, icon: depthNote == nil ? "line.3.horizontal" : "arrow.up.and.down", style: .pill, accent: moving || depthNote != nil))
         b.append(.init(id: "move", rect: CGRect(x: 0.89, y: 0.03, width: 0.095, height: 0.72), label: String(localized: "Move"), icon: moving ? "mappin.and.ellipse" : "arrow.up.and.down.and.arrow.left.and.right", style: .round, accent: moving))
-        titleBar.set(buttons: b, version: "bar|\(kind.rawValue)|\(moving)|\(grabbed)|\(sizeIndex)|\(customTitle ?? "")")
+        titleBar.set(buttons: b, version: "bar|\(kind.rawValue)|\(moving)|\(grabbed)|\(sizeIndex)|\(customTitle ?? "")|\(depthNote ?? "")")
     }
 
     /// The bar sits above the pane, the same width.
@@ -231,7 +270,7 @@ final class WindowManager {
         // Each window keeps the distance it was opened or grabbed at (not measured from where it is
         // now: a changed tracker frame is why this runs), so a window the wearer brought close
         // stays close and the others stay far.
-        let distances = open.map { min(max($0.grabDistance, 0.8), 4) }
+        let distances = open.map { min(max($0.grabDistance, GrabGesture.minDistance), GrabGesture.maxDistance) }
         let gap: Float = 0.06
         let arcs = order.map { atan(open[$0].pane.widthMeters / 2 / distances[$0]) }
         let total = arcs.reduce(0) { $0 + 2 * $1 } + gap * Float(max(order.count - 1, 0))
@@ -276,7 +315,7 @@ final class WindowManager {
         switch id {
         case "close": close(w.kind)
         case "minimize": w.minimized = true
-        case "larger" where w.shape.cinema > 0: break   // the cinema's degrees set its size
+        case "larger" where w.shape.cinema > 0: w.stepCinema(larger: true)
         case "larger": w.sizeIndex = (w.sizeIndex + 1) % AppWindow.widths.count; w.pane.widthMeters = AppWindow.widths[w.sizeIndex]
         case "move": w.moving.toggle()
         default: break

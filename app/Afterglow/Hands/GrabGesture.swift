@@ -19,6 +19,8 @@ struct GrabGesture: Sendable {
         var swallowSelect: Bool
         /// 0...1 while holding (for a glow that fills), 1 when grabbed, 0 idle.
         var holdProgress: Float
+        /// The distance from the head the window is held at (this fork: the hand pushes and pulls it).
+        var distance: Float = 0
     }
 
     static let holdSeconds: Double = 0.7
@@ -28,8 +30,15 @@ struct GrabGesture: Sendable {
     static let releaseGrace: Double = 0.4
     /// The window moves this many times the hand's movement.
     static let gain: Float = 4.2
-    static let minDistance: Float = 0.7
-    static let maxDistance: Float = 3.0
+    static let minDistance: Float = 0.5
+    /// Far enough for a window opened at 3 m to be pushed back (this fork, owner 2026-12-15:
+    /// it was 3 m, so a grabbed window could never stay further than that).
+    static let maxDistance: Float = 8.0
+    /// Pushing the hand away from the head, or pulling it in, while grabbed moves the window
+    /// further or nearer: its distance times e^(k x metres past the dead zone), so 10 cm of hand
+    /// is about a third more distance, and the same hand movement moves a far window further.
+    static let depthPerMetre: Float = 3.0
+    static let depthDeadZone: Float = 0.03
 
     private(set) var phase: Phase = .idle
     private(set) var kind: WindowKind? = nil
@@ -42,8 +51,10 @@ struct GrabGesture: Sendable {
     /// Hand and window positions when the grab began.
     private var startHand: SIMD3<Float> = SIMD3<Float>(0, 0, 0)
     private var startCentre: SIMD3<Float> = SIMD3<Float>(0, 0, 0)
-    /// Distance from the head the window is kept at while grabbed.
+    /// Distance from the head the window is kept at while grabbed, before any push or pull.
     private var distance0: Float = 1
+    /// The way from the head to the hand when the grab began: the hand's push and pull is along it.
+    private var reach: SIMD3<Float> = SIMD3<Float>(0, 0, -1)
     /// The last direction from the head to the window, kept when the wanted point is on the head.
     private var direction: SIMD3<Float> = SIMD3<Float>(0, 0, -1)
     /// The last time a pinch was seen while grabbed.
@@ -61,6 +72,7 @@ struct GrabGesture: Sendable {
         startHand = SIMD3<Float>(0, 0, 0)
         startCentre = SIMD3<Float>(0, 0, 0)
         distance0 = 1
+        reach = SIMD3<Float>(0, 0, -1)
         direction = SIMD3<Float>(0, 0, -1)
         lastSeen = 0
     }
@@ -114,6 +126,8 @@ struct GrabGesture: Sendable {
                 phase = .grabbed
                 startHand = h
                 startCentre = c
+                let toHand = h - head
+                reach = simd_length(toHand) > 1e-4 ? simd_normalize(toHand) : SIMD3<Float>(0, 0, -1)
                 let d: Float = simd_distance(c, head)
                 distance0 = min(max(d, GrabGesture.minDistance), GrabGesture.maxDistance)
                 let toWindow: SIMD3<Float> = c - head
@@ -171,9 +185,16 @@ struct GrabGesture: Sendable {
         if length.isFinite && length > 1e-5 {
             direction = offset / length
         }
-        let centre: SIMD3<Float> = head + direction * distance0
+        // Push and pull: the hand's move along its own reach, past a small dead zone.
+        let along = simd_dot(hand - startHand, reach)
+        let past = along > 0 ? max(along - GrabGesture.depthDeadZone, 0) : min(along + GrabGesture.depthDeadZone, 0)
+        let wantedDistance = distance0 * exp(past * GrabGesture.depthPerMetre)
+        let distance = min(max(wantedDistance.isFinite ? wantedDistance : distance0, GrabGesture.minDistance), GrabGesture.maxDistance)
+        let centre: SIMD3<Float> = head + direction * distance
         guard GrabGesture.isFinite(centre) else { return result(centre: nil, progress: 1) }
-        return result(centre: centre, progress: 1)
+        var r = result(centre: centre, progress: 1)
+        r.distance = distance
+        return r
     }
 
     private func currentProgress(time: Double) -> Float {

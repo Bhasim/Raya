@@ -733,21 +733,36 @@ vertex QuadOut quadVertex(uint vid [[vertex_id]], ushort amp [[amplification_id]
     return out;
 }
 
+// Rounded corners (this fork, owner 2026-12-15): `shape` is the pane's width and height and the
+// corners' radius in metres; a radius of 0 leaves the pane square (the panels round their own).
+// 1 inside, 0 outside, with a soft pixel at the edge.
+static float roundedMask(float2 uv, float4 shape) {
+    if (shape.z <= 0.0) return 1.0;
+    float2 size = shape.xy;
+    float2 q = abs(uv - 0.5) * size - (size * 0.5 - shape.z);
+    float d = length(max(q, float2(0.0))) - shape.z;
+    float aa = max(fwidth(d), 1e-4);
+    return 1.0 - smoothstep(-aa, aa, d);
+}
+
 // The page texture, with a soft dark border so the window reads as a pane; `tint` is alpha for
 // fading and a dimming factor.
 fragment float4 quadFragment(QuadOut in [[stage_in]], texture2d<float> page [[texture(0)]],
-                             constant float4 &tint [[buffer(2)]]) {
+                             constant float4 &tint [[buffer(2)]], constant float4 &shape [[buffer(3)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float4 c = page.sample(s, in.uv);
+    float m = roundedMask(in.uv, shape);
     // The panels' pictures are premultiplied with transparent corners; the page is opaque.
-    return float4(c.rgb * tint.rgb, c.a * tint.a);
+    return float4(c.rgb * tint.rgb * m, c.a * tint.a * m);
 }
 
 // A flat picture or video in a frame ahead, with the eye's half for stereo layouts and no lens
 // stretching: the quad pipeline's vertices, this fragment.
 fragment float4 mediaQuadFragment(QuadOut in [[stage_in]], constant MediaUniforms &media [[buffer(1)]],
                                   texture2d<float> picture [[texture(0)]],
-                                  texture2d_array<float> eyes [[texture(1)]]) {
+                                  texture2d_array<float> eyes [[texture(1)]],
+                                  constant float4 &shape [[buffer(3)]]) {
+    float m = roundedMask(in.uv, shape);
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     uint eye = media.swapEyes != 0 ? 1 - in.eye : in.eye;
     float2 uv = in.uv;
@@ -759,7 +774,7 @@ fragment float4 mediaQuadFragment(QuadOut in [[stage_in]], constant MediaUniform
         else if (media.layout == MediaLayoutTopBottom) uv.y = uv.y * 0.5 + (eye == 0 ? 0.0 : 0.5);
         c = picture.sample(s, uv);
     }
-    return float4(c.rgb * media.brightness, 1.0);
+    return float4(c.rgb * media.brightness * m, m);
 }
 
 // ---- Lens distortion -----------------------------------------------------------------------

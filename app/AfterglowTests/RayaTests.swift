@@ -337,6 +337,10 @@ final class RayaTests: XCTestCase {
         XCTAssertEqual(RayaMatcher.match("انحناء خفيف"), .screen(.light))
         XCTAssertEqual(RayaMatcher.match("خفيف"), .screen(.light))
         XCTAssertEqual(RayaMatcher.match("انحناء قوي"), .screen(.strong))
+        XCTAssertEqual(RayaMatcher.match("ناعم"), .screen(.soft))
+        XCTAssertEqual(RayaMatcher.match("انحناء ناعم"), .screen(.soft))
+        XCTAssertEqual(RayaMatcher.match("اجعل الشاشة ناعمة"), .screen(.soft))
+        XCTAssertEqual(RayaMatcher.match("soft curve"), .screen(.soft))
         XCTAssertEqual(RayaMatcher.match("خلي العرض منحني بقوة"), .screen(.strong))
         XCTAssertEqual(RayaMatcher.match("سينما"), .screen(.cinema(120)))
         XCTAssertEqual(RayaMatcher.match("شغل وضع السينما"), .screen(.cinema(120)))
@@ -388,6 +392,7 @@ final class RayaTests: XCTestCase {
 
     func testTheScreenShapeFunctionCallIsValidated() {
         XCTAssertEqual(RayaCommand.from(name: "set_screen_shape", args: ["shape": "flat"]), .screen(.flat))
+        XCTAssertEqual(RayaCommand.from(name: "set_screen_shape", args: ["shape": "soft"]), .screen(.soft))
         XCTAssertEqual(RayaCommand.from(name: "set_screen_shape", args: ["shape": "cinema", "degrees": 115]), .screen(.cinema(120)))
         XCTAssertEqual(RayaCommand.from(name: "set_screen_shape", args: ["shape": "cinema", "degrees": 360]), .screen(.cinema(140)))
         XCTAssertEqual(RayaCommand.from(name: "set_screen_shape", args: ["shape": "cinema"]), .screen(.cinema(120)))

@@ -238,6 +238,7 @@ enum RayaMatcher {
                                      "slight", "slightly", "light", "little", "bit", "leicht", "wenig", "etwas"]
     private static let strongWords = ["قوي", "قويه", "قويا", "بقوه", "كثير", "كتير", "جامد", "زياده", "اكثر", "شديد", "عالي",
                                       "strong", "strongly", "more", "much", "lot", "stark", "starker", "mehr", "viel"]
+    private static let softWords = ["ناعم", "ناعمه", "بنعومه", "نعومه", "رقيق", "soft", "softly", "gentle", "subtle", "sanft", "weich"]
     private static let cinemaWords = ["سينما", "السينما", "سنيما", "السنيما", "سينمائي", "بانوراما", "البانوراما",
                                       "cinema", "theater", "theatre", "panorama", "kino"]
     private static let screenWords = ["الشاشه", "شاشه", "العرض", "عرض", "الفيديو", "فيديو", "النافذه", "نافذه", "الشكل", "شكل", "الصوره",
@@ -294,6 +295,9 @@ enum RayaMatcher {
         if has(words, flatWords) { return .flat }
         if has(words, normalWords) && (screen || curve) { return .flat }
         if curve && stop { return .flat }
+        if curve || screen || words.count <= 2 {
+            if has(words, softWords) { return .soft }
+        }
         if curve || words.count <= 2 {
             if has(words, lightWords) { return .light }
             if has(words, strongWords) { return .strong }

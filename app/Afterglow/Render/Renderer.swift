@@ -524,8 +524,8 @@ final class Renderer {
         case .move(let kind):
             guard let w = windows.window(kind) else { return false }
             w.minimized = false
-            w.pane.place(ahead: lastHead, distance: 1.4)
-            w.grabDistance = 1.4   // the screen's curve follows where it hangs
+            // In front, at the distance the wearer keeps it at (owner, 2026-12-15).
+            w.pane.place(ahead: lastHead, distance: w.grabDistance)
             w.pane.centre.y += WindowManager.lift - w.barGap / 2
             w.placeBar()
         case .moveSide(let kind, let left):
@@ -614,9 +614,10 @@ final class Renderer {
             return
         }
         if zoom != nil { zoom = nil; log("[Hands] Resize ended") }
-        // One hand on a corner.
+        // One hand on a corner, or on the handle drawn just outside it (this fork, owner
+        // 2026-12-15): the window grows or shrinks round its centre and keeps its distance.
         if cornerDrag == nil, select, pinches.count == 1,
-           let w = windows.visible.first(where: { $0.pane.hit(origin: origin, direction: direction).map { ZoomGesture.isCorner($0.uv) } ?? false }) {
+           let w = windows.visible.first(where: { onCorner($0, origin: origin, direction: direction) }) {
             cornerDrag = w.kind
             windows.cancelDrag()
             select = false
@@ -624,11 +625,46 @@ final class Renderer {
         }
         if let kind = cornerDrag {
             guard pinchHeld, let w = windows.window(kind) else { cornerDrag = nil; return }
-            if let hit = ZoomGesture.planeHit(origin: origin, direction: direction, point: w.pane.centre, normal: w.pane.normal) {
-                w.pane.widthMeters = ZoomGesture.cornerWidth(hit: hit, centre: w.pane.centre, right: w.pane.right)
+            let shown = shownPane(w)
+            if let wanted = shown.widthReaching(origin: origin, direction: direction), shown.widthMeters > 0.01 {
+                // The window's width for the shown pane (a picture inside it) to reach the pointer.
+                w.pane.widthMeters = min(max(w.pane.widthMeters * wanted / shown.widthMeters, ZoomGesture.minWidth), ZoomGesture.maxWidth)
                 w.placeBar()
             }
             select = false
+        }
+    }
+
+    /// What a window shows: its pane, or the media viewer's picture in it.
+    private func shownPane(_ w: AppWindow) -> BrowserWindow {
+        if w.kind == .media || w.kind == .files, let media, media.screen == .viewing, !media.isProjected { return media.flatPane() }
+        return w.pane
+    }
+
+    /// Whether the pointer is on a window's lower right corner or its handle.
+    private func onCorner(_ w: AppWindow, origin: SIMD3<Float>, direction: SIMD3<Float>) -> Bool {
+        let shown = shownPane(w)
+        if let hit = shown.hit(origin: origin, direction: direction), ZoomGesture.isCorner(hit.uv) { return true }
+        let handle = shown.cornerHandle()
+        return Self.aimed(at: handle[handle.count / 2], from: origin, along: direction, within: 3)
+    }
+
+    /// The resize handle (this fork): a light arc round the lower right corner of the window the
+    /// pointer is on, brighter on the corner and while it is dragged.
+    private func addCornerHandles(windows: WindowManager, origin: SIMD3<Float>, direction: SIMD3<Float>) {
+        for w in windows.visible where w.kind != .gameControls {
+            let shown = shownPane(w)
+            let dragging = cornerDrag == w.kind
+            let hot = dragging || onCorner(w, origin: origin, direction: direction)
+            guard hot || shown.hit(origin: origin, direction: direction) != nil || w.titleBar.pane.hit(origin: origin, direction: direction) != nil else { continue }
+            let points = shown.cornerHandle()
+            let width: Float = (hot ? 0.014 : 0.009) * max(simd_distance(shown.centre, origin) / 2, 0.6)
+            let color = SIMD4<Float>(1, 1, 1, hot ? 0.95 : 0.6)
+            for i in 0..<(points.count - 1) {
+                let a = points[i], b = points[i + 1]
+                let lift = simd_normalize(origin - a) * 0.004
+                overlay.addBone(a + lift, b + lift, width: width, eye: origin, color: color)
+            }
         }
     }
 
@@ -681,7 +717,16 @@ final class Renderer {
         }
         let before = grab.phase
         let result = grab.update(time: time, pinch: pinch, under: under, head: origin, centreOf: { windows.window($0)?.pane.centre })
-        for w in windows.windows { w.grabbed = result.phase == .grabbed && result.kind == w.kind }
+        for w in windows.windows {
+            w.grabbed = result.phase == .grabbed && result.kind == w.kind
+            // The distance pushed or pulled to is the window's from now on (this fork, owner 2026-12-15).
+            if !w.grabbed {
+                w.depthNote = nil
+            } else if result.distance > 0 {
+                w.grabDistance = result.distance
+                w.depthNote = String(format: "%.1f م", result.distance)
+            }
+        }
         if result.phase != before { log("[Hands] Window \(result.kind?.rawValue ?? "-"): \(before) -> \(result.phase)") }
         guard let kind = result.kind, let w = windows.window(kind), result.phase != .idle else { return }
         if result.phase == .grabbed && before != .grabbed { grabSmoother.reset() }
@@ -863,6 +908,7 @@ final class Renderer {
 
     /// The next size in the window's steps, or the size that fits the step's width.
     private func resizeByStep(_ w: AppWindow, larger: Bool) -> Bool {
+        if w.shape.cinema > 0 { w.stepCinema(larger: larger); return true }
         let steps = AppWindow.widths
         // From the window's real width (it may be anything after a resize by hand) to the next step.
         let width = w.pane.widthMeters
@@ -1176,7 +1222,7 @@ final class Renderer {
         overlayPipeline = try scene("overlayVertex", "overlayFragment", blend: true)
         quadPipeline = try scene("quadVertex", "quadFragment", blend: true)
         mediaPipeline = try scene("fullscreenVertex", "mediaFragment")
-        mediaQuadPipeline = try scene("quadVertex", "mediaQuadFragment")
+        mediaQuadPipeline = try scene("quadVertex", "mediaQuadFragment", blend: true)   // rounded corners (this fork)
         surfacePipeline = try scene("surfaceVertex", "surfaceFragment", blend: true)
         occlusionPipeline = try scene("fullscreenVertex", "occlusionFragment", depthOnly: true)
         overlayDepthPipeline = try scene("overlayVertex", "overlayFragment", blend: true)
@@ -1595,6 +1641,7 @@ final class Renderer {
         if let windows, !lockedNow, !ridingNow, !(browser?.isImmersive ?? false) {
             resizeWithHands(windows: windows, tracked: tracked, origin: pointerOrigin, direction: pointerDirection, select: &select, pinchHeld: pinchHeld)
             moveWithHands(windows: windows, tracked: tracked, origin: pointerOrigin, direction: pointerDirection, time: t2, select: &select)
+            addCornerHandles(windows: windows, origin: pointerOrigin, direction: pointerDirection)
         } else if grab.phase != .idle {
             grab.reset()
             windows?.windows.forEach { $0.grabbed = false }
@@ -2033,6 +2080,8 @@ final class Renderer {
         if let browser { followPageTouch(browser: browser, tracked: tracked, time: t2) }
         var quadBuffer: MTLBuffer?
         var curvedSlots: [Int: (start: Int, count: Int)] = [:]
+        // The rounded corners of the page and picture slots: width, height, radius in metres.
+        var roundedSlots: [Int: SIMD4<Float>] = [:]
         if lockedNow, let t = lock?.panel.texture { toolbarQuads.append((t, 23)) }
         for (texture, slot) in toolbarQuads { quads.append((nil, texture, SIMD4(1, 1, 1, 1), slot)) }
         if !quads.isEmpty {
@@ -2068,7 +2117,9 @@ final class Renderer {
             vertices += handRing?.panel.pane.quad ?? BrowserWindow().quad       // 33: the hand's ring
             // Bent screens (this fork): their strips after the fixed slots, drawn in place of the slot.
             func addCurved(_ slot: Int, _ pane: BrowserWindow?) {
-                guard let pane, pane.usedBend > 0 else { return }
+                guard let pane else { return }
+                roundedSlots[slot] = SIMD4(pane.widthMeters, pane.heightMeters, pane.cornerRadius, 0)
+                guard pane.usedBend > 0 else { return }
                 let strips = pane.surface
                 curvedSlots[slot] = (vertices.count, strips.count)
                 vertices += strips
@@ -2312,6 +2363,8 @@ final class Renderer {
                     var tint = tint
                     encoder.setFragmentTexture(texture, index: 0)
                     encoder.setFragmentBytes(&tint, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+                    var rounded = roundedSlots[slot] ?? SIMD4<Float>(0, 0, 0, 0)
+                    encoder.setFragmentBytes(&rounded, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
                     let range = curvedSlots[slot] ?? (slot * 6, 6)
                     encoder.drawPrimitives(type: .triangle, vertexStart: range.start, vertexCount: range.count)
                 }
@@ -2320,10 +2373,14 @@ final class Renderer {
                     encoder.setFragmentBytes(&mediaUniforms, length: MemoryLayout<MediaUniforms>.stride, index: 1)
                     encoder.setFragmentTexture(mediaTextures.picture ?? mediaTextures.eyes, index: 0)
                     encoder.setFragmentTexture(mediaTextures.eyes ?? eyeTexture, index: 1)
+                    var rounded = roundedSlots[7] ?? SIMD4<Float>(0, 0, 0, 0)
+                    encoder.setFragmentBytes(&rounded, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
                     let range = curvedSlots[7] ?? (7 * 6, 6)
                     encoder.drawPrimitives(type: .triangle, vertexStart: range.start, vertexCount: range.count)
                     encoder.setRenderPipelineState(quadPipeline)
                 }
+                var square = SIMD4<Float>(0, 0, 0, 0)
+                encoder.setFragmentBytes(&square, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
                 for (_, texture, tint, slot) in quads where topSlots.contains(slot) {
                     var tint = tint
                     encoder.setFragmentTexture(texture, index: 0)

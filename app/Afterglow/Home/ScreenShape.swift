@@ -5,7 +5,7 @@ import CoreGraphics
 /// screen wrapped 100 to 140 degrees round the head. The browser's bar and the media viewer's
 /// format menu offer the choices, and Raya sets them by voice.
 struct ScreenShape: Equatable, Sendable {
-    /// 0 flat, 1 light, 2 strong.
+    /// 0 flat, 1 light, 2 strong, 3 soft (the gentle curve of a headset's own windows, owner 2026-12-15).
     var curve = 0
     /// 0 off, else the degrees the cinema spans (100 to 140).
     var cinema = 0
@@ -24,6 +24,7 @@ struct ScreenShape: Equatable, Sendable {
         case .flat: curve = 0; cinema = 0
         case .light: curve = 1; cinema = 0
         case .strong: curve = 2; cinema = 0
+        case .soft: curve = 3; cinema = 0
         case .cinema(let degrees): cinema = Self.clampDegrees(degrees)
         case .cinemaOff: cinema = 0
         }
@@ -34,7 +35,11 @@ struct ScreenShape: Equatable, Sendable {
     func bend(distance: Float) -> Float {
         let r = max(distance, 0.8)
         if cinema > 0 || curve == 2 { return 1 / r }
-        return curve == 1 ? 0.5 / r : 0
+        switch curve {
+        case 1: return 0.5 / r
+        case 3: return 0.25 / r
+        default: return 0
+        }
     }
 
     /// The cinema's width at `distance`: its degrees as an arc there.
@@ -48,6 +53,7 @@ struct ScreenShape: Equatable, Sendable {
     @MainActor func buttons(x0: CGFloat = 0.01, x1: CGFloat = 0.99, y: CGFloat, h: CGFloat) -> [ScenePanel.Button] {
         var items: [(String, String, Bool)] = [
             ("shape:flat", "مسطّح", curve == 0 && cinema == 0),
+            ("shape:soft", "ناعم", curve == 3 && cinema == 0),
             ("shape:light", "خفيف", curve == 1 && cinema == 0),
             ("shape:strong", "قوي", curve == 2 && cinema == 0),
             ("cinema:0", "بلا سينما", false),
@@ -72,6 +78,7 @@ struct ScreenShape: Equatable, Sendable {
         case "shape:flat": return .flat
         case "shape:light": return .light
         case "shape:strong": return .strong
+        case "shape:soft": return .soft
         case "cinema:0": return .cinemaOff
         default:
             if id.hasPrefix("cinema:"), let d = Int(id.dropFirst(7)) { return .cinema(d) }
@@ -87,7 +94,7 @@ struct ScreenShape: Equatable, Sendable {
 
 /// One choice of screen shape, from a button or from Raya.
 enum ScreenShapeChoice: Equatable, Sendable {
-    case flat, light, strong
+    case flat, light, strong, soft
     case cinema(Int)
     case cinemaOff
 }

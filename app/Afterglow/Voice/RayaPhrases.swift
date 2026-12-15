@@ -66,6 +66,7 @@ enum RayaPhrases {
                 switch c {
                 case .flat: return "جعلت الشاشة مسطّحة"
                 case .light: return "جعلت الشاشة منحنية قليلًا"
+                case .soft: return "جعلت الشاشة منحنية بنعومة"
                 case .strong: return "جعلت الشاشة منحنية بقوة"
                 case .cinema(let d): return "وضع السينما \(d) درجة"
                 case .cinemaOff: return "أوقفت وضع السينما"
@@ -104,6 +105,7 @@ enum RayaPhrases {
                 switch c {
                 case .flat: return "Bildschirm flach"
                 case .light: return "Bildschirm leicht gebogen"
+                case .soft: return "Bildschirm sanft gebogen"
                 case .strong: return "Bildschirm stark gebogen"
                 case .cinema(let d): return "Kino mit \(d) Grad"
                 case .cinemaOff: return "Kino aus"
@@ -142,6 +144,7 @@ enum RayaPhrases {
                 switch c {
                 case .flat: return "Screen flat"
                 case .light: return "Screen slightly curved"
+                case .soft: return "Screen softly curved"
                 case .strong: return "Screen strongly curved"
                 case .cinema(let d): return "Cinema at \(d) degrees"
                 case .cinemaOff: return "Cinema off"

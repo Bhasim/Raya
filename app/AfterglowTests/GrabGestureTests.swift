@@ -104,10 +104,13 @@ final class GrabGestureTests: XCTestCase {
         let r = step(&g, 0.8, hand + SIMD3<Float>(0.1, 0, 0))
         XCTAssertEqual(r.phase, .grabbed)
         guard let c = r.centre else { return XCTFail("no centre while following") }
-        XCTAssertEqual(simd_length(c - head), 2, accuracy: 1e-4)
+        // The window sits at the distance the gesture reports (a sideways move pushes a little,
+        // along the hand's reach), in the direction of the wanted point.
+        XCTAssertEqual(simd_length(c - head), r.distance, accuracy: 1e-4)
+        XCTAssertEqual(r.distance, 2, accuracy: 0.2)
         XCTAssertGreaterThan(c.x, 0)
-        // Wanted point (0.1 x gain 4.2 = 0.42, 0, -2), pulled back onto the 2 m sphere.
-        let expected: SIMD3<Float> = simd_normalize(SIMD3<Float>(0.42, 0, -2)) * 2
+        // Wanted point (0.1 x gain 4.2 = 0.42, 0, -2), on the sphere of that distance.
+        let expected: SIMD3<Float> = simd_normalize(SIMD3<Float>(0.42, 0, -2)) * r.distance
         XCTAssertEqual(simd_distance(c, expected), 0, accuracy: 1e-4)
 
         // Moving the hand up raises the window.
@@ -115,9 +118,22 @@ final class GrabGestureTests: XCTestCase {
         XCTAssertGreaterThan(up.centre?.y ?? -1, 0)
     }
 
+    func testPushingAndPullingTheHandMovesTheWindowAwayAndNear() {
+        var g = GrabGesture()
+        _ = grab(&g)
+        let reach = simd_normalize(hand - head)
+        let still = step(&g, 0.8, hand + reach * 0.02)
+        XCTAssertEqual(still.distance, 2, accuracy: 1e-4)   // inside the dead zone
+        let pushed = step(&g, 0.85, hand + reach * 0.13)
+        XCTAssertEqual(pushed.distance, 2 * exp(0.1 * GrabGesture.depthPerMetre), accuracy: 1e-3)
+        XCTAssertEqual(simd_length((pushed.centre ?? head) - head), pushed.distance, accuracy: 1e-4)
+        let pulled = step(&g, 0.9, hand - reach * 0.13)
+        XCTAssertEqual(pulled.distance, 2 * exp(-0.1 * GrabGesture.depthPerMetre), accuracy: 1e-3)
+    }
+
     func testDistanceIsClamped() {
         var far = GrabGesture()
-        let farResult = grab(&far, centre: SIMD3<Float>(0, 0, -5))
+        let farResult = grab(&far, centre: SIMD3<Float>(0, 0, -12))
         XCTAssertEqual(simd_length(farResult.centre ?? SIMD3<Float>(0, 0, 0)), GrabGesture.maxDistance, accuracy: 1e-4)
 
         var near = GrabGesture()

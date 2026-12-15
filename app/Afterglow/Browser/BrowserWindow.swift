@@ -124,6 +124,55 @@ struct BrowserWindow {
         return nil
     }
 
+    /// The corners' rounding in metres (this fork, owner 2026-12-15): about a thirtieth of the
+    /// width, within limits, as the windows of a headset's own system have.
+    var cornerRadius: Float {
+        min(min(max(widthMeters * 0.035, 0.03), 0.12), min(widthMeters, heightMeters) * 0.25)
+    }
+
+    /// The width a pane keeping its centre would need for its right edge to be where the ray
+    /// points: on its plane, or on its curve when bent. nil when the ray never gets there.
+    func widthReaching(origin: SIMD3<Float>, direction: SIMD3<Float>) -> Float? {
+        let b = usedBend
+        let n = normal
+        if b == 0 {
+            let denom = simd_dot(direction, n)
+            guard abs(denom) > 1e-4 else { return nil }
+            let t = simd_dot(centre - origin, n) / denom
+            guard t > 0 else { return nil }
+            return 2 * abs(simd_dot(origin + direction * t - centre, right))
+        }
+        let r = 1 / b
+        let axis = centre + n * r
+        let o = origin - axis
+        let ox = simd_dot(o, right), oz = simd_dot(o, n)
+        let dx = simd_dot(direction, right), dz = simd_dot(direction, n)
+        let a = dx * dx + dz * dz
+        guard a > 1e-8 else { return nil }
+        let half = ox * dx + oz * dz
+        let disc = half * half - a * (ox * ox + oz * oz - r * r)
+        guard disc >= 0 else { return nil }
+        let root = disc.squareRoot()
+        for t in [(-half - root) / a, (-half + root) / a] where t > 0 {
+            let local = origin + direction * t - axis
+            let back = -simd_dot(local, n)
+            guard back > 0 else { continue }   // the half of the circle the pane lies on
+            return 2 * abs(atan2(simd_dot(local, right), back)) * r
+        }
+        return nil
+    }
+
+    /// Points of an arc just outside the lower right corner: the handle that resizes the pane.
+    func cornerHandle(gap: Float = 0.02, steps: Int = 10) -> [SIMD3<Float>] {
+        let w = widthMeters, h = heightMeters, r = cornerRadius
+        let cx = w / 2 - r, cy = -h / 2 + r
+        return (0...steps).map { i in
+            let phi = -Float.pi / 2 + Float(i) / Float(steps) * Float.pi / 2
+            let x = cx + (r + gap) * cos(phi), y = cy + (r + gap) * sin(phi)
+            return point(u: x / max(w, 1e-4) + 0.5, v: 0.5 - y / max(h, 1e-4))
+        }
+    }
+
     /// The gaze: the head's midpoint along its forward.
     func gaze(from head: simd_float4x4) -> (uv: SIMD2<Float>, point: SIMD3<Float>)? {
         hit(origin: head.columns.3.xyz, direction: -head.columns.2.xyz)

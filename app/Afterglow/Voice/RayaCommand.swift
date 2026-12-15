@@ -219,6 +219,7 @@ enum RayaCommand: Equatable, Sendable {
             case "flat": return .screen(.flat)
             case "light": return .screen(.light)
             case "strong": return .screen(.strong)
+            case "soft": return .screen(.soft)
             case "cinema_off": return .screen(.cinemaOff)
             case "cinema":
                 let degrees = (args["degrees"] as? NSNumber)?.intValue ?? ScreenShape.defaultCinema
