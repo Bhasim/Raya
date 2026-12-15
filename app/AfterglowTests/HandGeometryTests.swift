@@ -65,22 +65,20 @@ final class HandGeometryTests: XCTestCase {
     }
 
     func testPinchHysteresis() {
+        // Two results in a row start and end a pinch (owner, 2026-12-06: pinch faster; it was three).
         var pinch = PinchDetector()
         XCTAssertFalse(pinch.update(tipDistance: 0.035))
         XCTAssertFalse(pinch.update(tipDistance: 0.025))    // fingers closing, not yet touching: no pinch (2026-11-08)
         XCTAssertFalse(pinch.update(tipDistance: 0.015))    // one close result is a hand passing through
-        XCTAssertFalse(pinch.update(tipDistance: 0.015))
-        XCTAssertTrue(pinch.update(tipDistance: 0.015))     // three in a row is a pinch
+        XCTAssertTrue(pinch.update(tipDistance: 0.015))     // two in a row is a pinch
         XCTAssertTrue(pinch.update(tipDistance: 0.04))      // still closed below the open distance
         XCTAssertTrue(pinch.update(tipDistance: 0.06))      // one result apart is not a release
         XCTAssertTrue(pinch.update(tipDistance: 0.10, tipsSure: false))   // a guessed tip changes nothing
-        XCTAssertTrue(pinch.update(tipDistance: 0.06))
-        XCTAssertFalse(pinch.update(tipDistance: 0.06))     // three in a row is
+        XCTAssertFalse(pinch.update(tipDistance: 0.06))     // two in a row is
         XCTAssertFalse(pinch.update(tipDistance: 0.01, allowStart: false))
         XCTAssertFalse(pinch.update(tipDistance: 0.01, tipsSure: false))   // counts towards a start (the tip hides behind the thumb)
         // A start blocked midway begins the count again.
         XCTAssertFalse(pinch.update(tipDistance: 0.01, allowStart: false))
-        XCTAssertFalse(pinch.update(tipDistance: 0.01))
         XCTAssertFalse(pinch.update(tipDistance: 0.01))
         XCTAssertTrue(pinch.update(tipDistance: 0.01))
         // A hand back in view keeps its pinch only while the tips are together.
@@ -96,19 +94,16 @@ final class HandGeometryTests: XCTestCase {
         var pinch = PinchDetector()
         XCTAssertFalse(pinch.update(tipDistance: 0.015))
         XCTAssertFalse(pinch.update(tipDistance: 0.03))                       // a wobble: paused
-        XCTAssertFalse(pinch.update(tipDistance: 0.015))
         XCTAssertFalse(pinch.update(tipDistance: 0.015, startCounts: false))  // both tips guessed: paused
-        XCTAssertTrue(pinch.update(tipDistance: 0.015))                       // the third close result
+        XCTAssertTrue(pinch.update(tipDistance: 0.015))                       // the second close result
 
         var hover = PinchDetector()
         XCTAssertFalse(hover.update(tipDistance: 0.015))
         for _ in 0...PinchDetector.maxPausedResults { XCTAssertFalse(hover.update(tipDistance: 0.03)) }   // paused too long: cleared
         XCTAssertFalse(hover.update(tipDistance: 0.015))
-        XCTAssertFalse(hover.update(tipDistance: 0.015))
         XCTAssertTrue(hover.update(tipDistance: 0.015))
 
         var opened = PinchDetector()
-        XCTAssertFalse(opened.update(tipDistance: 0.015))
         XCTAssertFalse(opened.update(tipDistance: 0.015))
         XCTAssertFalse(opened.update(tipDistance: 0.05))                      // the hand opened: cleared
         XCTAssertFalse(opened.update(tipDistance: 0.015))
